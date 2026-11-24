@@ -1,0 +1,14 @@
+# Secrets: never commit real API keys
+.env
+
+# Python virtual environment
+.venv/
+venv/
+
+# Documents and files 
+docs/
+CLAUDE.md
+
+# Python cache files
+__pycache__/
+*.pyc
