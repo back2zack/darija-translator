@@ -1,0 +1,17 @@
+{
+  // Debug settings for VS Code. Press F5 to start the app with the debugger.
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug FastAPI app",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["backend.main:app", "--port", "8000"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+      "jinja": true,
+      "justMyCode": true
+    }
+  ]
+}
