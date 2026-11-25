@@ -13,3 +13,4 @@ play_book_python/
 # Python cache files
 __pycache__/
 *.pyc
+.pytest_cache/

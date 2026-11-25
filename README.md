@@ -3,8 +3,8 @@
 A personal web app that translates between German and Moroccan Darija,
 so family members who speak different languages can talk to each other.
 
-Right now (step 0) it is only a skeleton: a small web server that shows a
-placeholder page. Translation features come in later steps (see `docs/PLAN.md`).
+Right now it translates typed text between German and Darija with Google Gemini.
+Speech (microphone and reading aloud) comes in later steps.
 
 ## What you need
 
@@ -48,8 +48,11 @@ All commands below are for **PowerShell** on Windows.
 4. Install the libraries the app needs (listed in `requirements.txt`):
 
    ```powershell
-   pip install -r requirements.txt
+   python -m pip install -r requirements.txt
    ```
+
+   > Use `python -m pip`, not just `pip`: on this PC, Windows' Application Control
+   > blocks `.venv\Scripts\pip.exe`, but `python -m pip` does the same and works.
 
 5. Create your secrets file by copying the example:
 
@@ -57,16 +60,20 @@ All commands below are for **PowerShell** on Windows.
    Copy-Item .env.example .env
    ```
 
-   Later you will put your API key into `.env` (open it in VS Code or Notepad).
-   **Never** share or commit this file. It is not needed yet for step 0.
+   Open `.env` (in VS Code or Notepad) and put your Gemini API key after
+   `GEMINI_API_KEY=`. Get a key at <https://aistudio.google.com/apikey>.
+   `GEMINI_MODEL` can stay empty: the app then uses `gemini-3.5-flash-lite`.
+   **Never** share or commit this file.
 
 ## Run the app (every time)
 
 ```powershell
 cd C:\Users\zakar\Documents\Projects\llm_projects\Darija_translator
 .\.venv\Scripts\Activate.ps1
-uvicorn backend.main:app --reload
+python -m uvicorn backend.main:app --reload
 ```
+
+Or press **F5** in VS Code to start it with the debugger.
 
 When you see `Uvicorn running on http://127.0.0.1:8000`, open your browser at:
 
@@ -77,14 +84,36 @@ When you see `Uvicorn running on http://127.0.0.1:8000`, open your browser at:
 
 **To stop the server:** click in the PowerShell window and press `Ctrl + C`.
 
+## Translate
+
+On <http://localhost:8000>, choose the direction (🇩🇪 → 🇲🇦 or 🇲🇦 → 🇩🇪), type a
+sentence and press **Übersetzen**. Darija is shown in Arabic script with the
+Latin spelling (Arabizi) below. A translation usually takes about 3–5 seconds;
+when Gemini is busy it can take longer.
+
+The instructions sent to Gemini are in `backend/resources/gemini_prompt.txt`.
+You can edit them without restarting the server.
+
+## Run the tests
+
+```powershell
+python -m pytest
+```
+
+The tests use a fake translator, so they don't call Gemini and don't need a key.
+
 ## Project layout
 
 ```
 backend/
   main.py          the web server (FastAPI) and its routes
-  providers/       AI providers (speech-to-text, translation, text-to-speech) — coming soon
+  config.py        settings read from .env
+  models.py        the request / result data shapes
+  providers/       one module per AI provider (base.py = the interface, gemini_provider.py)
+  resources/       the prompt (instructions) for Gemini
 frontend/
   index.html       the web page
+tests/             automatic tests (python -m pytest)
 docs/
   PLAN.md          build steps and status
   reports/         one report per work session

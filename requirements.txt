@@ -1,2 +1,8 @@
 fastapi==0.165.0
 uvicorn[standard]==0.54.0
+google-genai==3.6.1
+python-dotenv==1.2.4
+
+# for the tests (python -m pytest)
+pytest==9.2.0
+httpx==0.28.1
