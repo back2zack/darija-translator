@@ -5,24 +5,158 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Darija ⇄ Deutsch</title>
   <style>
+    * { box-sizing: border-box; }
     body {
       font-family: system-ui, sans-serif;
       max-width: 600px;
-      margin: 40px auto;
-      padding: 0 16px;
-      text-align: center;
+      margin: 0 auto;
+      padding: 24px 16px;
       color: #222;
       background: #fafafa;
     }
-    h1 { font-size: 2rem; }
-    .arabic { font-size: 1.4rem; direction: rtl; }
+    h1 { text-align: center; font-size: 1.8rem; margin: 0 0 20px; }
+
+    .direction { display: flex; gap: 8px; margin-bottom: 12px; }
+    .direction button {
+      flex: 1; padding: 12px; font-size: 1.1rem;
+      border: 2px solid #ccc; border-radius: 10px; background: #fff; cursor: pointer;
+    }
+    .direction button.active { border-color: #1a7f5a; background: #e6f4ee; font-weight: bold; }
+
+    textarea {
+      width: 100%; min-height: 110px; padding: 12px; font-size: 1.1rem;
+      border: 1px solid #ccc; border-radius: 10px; resize: vertical;
+    }
+    #translate-btn {
+      width: 100%; margin-top: 12px; padding: 14px; font-size: 1.2rem;
+      border: none; border-radius: 10px; background: #1a7f5a; color: #fff; cursor: pointer;
+    }
+    #translate-btn:disabled { background: #8fbfaa; cursor: wait; }
+
+    .result {
+      margin-top: 20px; padding: 16px; min-height: 60px;
+      border-radius: 10px; background: #fff; border: 1px solid #ddd;
+    }
+    .result:empty { display: none; }
+    .main-text { font-size: 1.4rem; margin: 0; }
+    .main-text.arabic { font-size: 1.9rem; direction: rtl; text-align: right; line-height: 1.6; }
+    .latin { margin: 8px 0 0; color: #555; font-style: italic; font-size: 1.1rem; }
+    .error { color: #b00020; }
+    .loading { color: #666; }
   </style>
 </head>
 <body>
   <h1>Darija ⇄ Deutsch</h1>
-  <p>Hallo! Hier entsteht bald ein Übersetzer.</p>
-  <p class="arabic">السلام! هنا غادي يكون واحد المترجم قريب.</p>
-  <p><em>Salam! Hna ghadi ykoun wa7ed lmotarjim 9rib.</em></p>
-  <p>🚧 Placeholder page — translation features come in the next sessions.</p>
+
+  <!-- Direction toggle: which language you type, which one you get -->
+  <div class="direction">
+    <button type="button" id="dir-de-ary" class="active">🇩🇪 → 🇲🇦</button>
+    <button type="button" id="dir-ary-de">🇲🇦 → 🇩🇪</button>
+  </div>
+
+  <textarea id="input-text" placeholder="Text auf Deutsch eingeben…"></textarea>
+  <button type="button" id="translate-btn">Übersetzen</button>
+
+  <!-- The answer (or an error) is shown here -->
+  <div id="result" class="result"></div>
+
+  <script>
+    // ------------------------------------------------------------------
+    // Settings: the backend address and the field names it uses.
+    // If you rename fields in backend/models.py, change them here too.
+    // ------------------------------------------------------------------
+    const API_URL = "/api/translate";
+
+    let source = "de";   // language you type
+    let target = "ary";  // language you get back
+
+    const input = document.getElementById("input-text");
+    const button = document.getElementById("translate-btn");
+    const result = document.getElementById("result");
+    const btnDeAry = document.getElementById("dir-de-ary");
+    const btnAryDe = document.getElementById("dir-ary-de");
+
+    // --- Direction toggle ---
+    function setDirection(newSource, newTarget) {
+      source = newSource;
+      target = newTarget;
+      btnDeAry.classList.toggle("active", source === "de");
+      btnAryDe.classList.toggle("active", source === "ary");
+      input.placeholder = source === "de"
+        ? "Text auf Deutsch eingeben…"
+        : "Kteb b darija… (اكتب بالدارجة)";
+      result.innerHTML = "";
+    }
+    btnDeAry.addEventListener("click", () => setDirection("de", "ary"));
+    btnAryDe.addEventListener("click", () => setDirection("ary", "de"));
+
+    // --- Helpers to show things in the result box ---
+    function showMessage(text, cssClass) {
+      result.innerHTML = "";
+      const p = document.createElement("p");
+      p.className = cssClass;
+      p.textContent = text;
+      result.appendChild(p);
+    }
+
+    function showTranslation(data) {
+      result.innerHTML = "";
+      const main = document.createElement("p");
+      main.className = target === "ary" ? "main-text arabic" : "main-text";
+      main.textContent = data.translated_text ?? data.translation ?? "(no translation in the answer)";
+      result.appendChild(main);
+
+      if (data.transliteration) {
+        const latin = document.createElement("p");
+        latin.className = "latin";
+        latin.textContent = data.transliteration;
+        result.appendChild(latin);
+      }
+    }
+
+    // Turn an error answer from the backend into readable text.
+    function errorText(status, body) {
+      if (body && typeof body.detail === "string") return body.detail;          // HTTPException(..., detail="...")
+      if (body && Array.isArray(body.detail)) {                                 // 422: body has the wrong shape
+        return "Invalid request: " + body.detail.map(d => `${d.loc.join(".")}: ${d.msg}`).join("; ");
+      }
+      return `Server error (HTTP ${status}). Look at the server terminal for details.`;
+    }
+
+    // --- The "Übersetzen" button: send the bus to the backend ---
+    async function translate() {
+      const text = input.value;
+      button.disabled = true;
+      showMessage("Übersetze…", "loading");
+
+      try {
+        const response = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text, source: source, target: target }),
+        });
+
+        // The answer may not be JSON (e.g. a plain "Internal Server Error").
+        let body = null;
+        try { body = await response.json(); } catch (e) { /* not JSON */ }
+
+        if (response.ok) {
+          showTranslation(body || {});
+        } else {
+          showMessage(errorText(response.status, body), "error");
+        }
+      } catch (e) {
+        showMessage("Could not reach the server. Is it running?", "error");
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    button.addEventListener("click", translate);
+    // Ctrl + Enter in the text box also translates.
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.ctrlKey) translate();
+    });
+  </script>
 </body>
 </html>

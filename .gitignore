@@ -8,6 +8,7 @@ venv/
 # Documents and files 
 docs/
 CLAUDE.md
+play_book_python/
 
 # Python cache files
 __pycache__/
