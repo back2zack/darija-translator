@@ -25,4 +25,11 @@ class Config:
             self.prompts_dir = PROMPTS_DIR
         else:
             raise FileNotFoundError(f"Prompt file not found at {PROMPTS_DIR}. Please ensure the file exists.")
+
+        # Speech-to-text settings (same pattern as translation)
+        self.transcriber_provider = os.environ.get("TRANSCRIBER_PROVIDER", "gemini")
+        transcribe_prompt_file = BACKEND_DIR / "resources" / "gemini_transcribe_prompt.txt"
+        if not transcribe_prompt_file.exists():
+            raise FileNotFoundError(f"Prompt file not found at {transcribe_prompt_file}. Please ensure the file exists.")
+        self.transcribe_prompt_file = transcribe_prompt_file
         

@@ -12,7 +12,17 @@ from fastapi.testclient import TestClient
 
 from backend import main
 from backend.models import TranslateRequest, TranslationResult
-from backend.providers.base import TranslationError, Translator
+from backend.providers.base import (
+    ERROR_AUTH,
+    ERROR_BAD_ANSWER,
+    ERROR_CONNECTION,
+    ERROR_OTHER,
+    ERROR_OVERLOADED,
+    ERROR_RATE_LIMITED,
+    ERROR_TIMEOUT,
+    TranslationError,
+    Translator,
+)
 
 
 class FakeTranslator(Translator):
@@ -27,10 +37,13 @@ class FakeTranslator(Translator):
 
 
 class FailingTranslator(Translator):
-    """Pretends the translation service is down."""
+    """Pretends the translation service failed, with a chosen kind of error."""
+
+    def __init__(self, kind: str = ERROR_OVERLOADED):
+        self.kind = kind
 
     def translate(self, request: TranslateRequest) -> TranslationResult:
-        raise TranslationError("Gemini is down")
+        raise TranslationError("InternalServerError 503: fake high demand", kind=self.kind)
 
 
 client = TestClient(main.app)
@@ -78,6 +91,42 @@ def test_translation_service_failure_returns_502():
     finally:
         main.app.dependency_overrides.clear()
     assert response.status_code == 502
+    assert response.json()["detail"] == "Gemini ist gerade überlastet, bitte nochmal versuchen."
+
+
+@pytest.mark.parametrize(
+    "kind, words_in_message",
+    [
+        (ERROR_OVERLOADED, "überlastet"),
+        (ERROR_RATE_LIMITED, "Limit"),
+        (ERROR_TIMEOUT, "Zeitüberschreitung"),
+        (ERROR_AUTH, "API-Schlüssel"),
+        (ERROR_CONNECTION, "Verbindungsproblem"),
+        (ERROR_BAD_ANSWER, "unerwartete Antwort"),
+        (ERROR_OTHER, "Server-Fenster"),
+    ],
+)
+def test_each_failure_kind_has_its_own_message(kind, words_in_message):
+    main.app.dependency_overrides[main.get_translator] = lambda: FailingTranslator(kind)
+    try:
+        response = client.post("/api/translate", json={"text": "Hallo", "source": "de", "target": "ary"})
+    finally:
+        main.app.dependency_overrides.clear()
+    assert response.status_code == 502
+    assert words_in_message in response.json()["detail"]
+
+
+def test_failure_log_shows_cause_but_not_the_text(caplog):
+    main.app.dependency_overrides[main.get_translator] = lambda: FailingTranslator(ERROR_OVERLOADED)
+    try:
+        with caplog.at_level("INFO", logger="uvicorn.error"):
+            client.post("/api/translate", json={"text": "Geheimer Satz", "source": "de", "target": "ary"})
+    finally:
+        main.app.dependency_overrides.clear()
+    assert "translate:" in caplog.text
+    assert "failed: overloaded" in caplog.text
+    assert "503" in caplog.text
+    assert "Geheimer Satz" not in caplog.text  # the user's text is never logged
 
 
 def test_missing_api_key_returns_503(monkeypatch):

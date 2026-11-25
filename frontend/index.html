@@ -16,17 +16,30 @@
     }
     h1 { text-align: center; font-size: 1.8rem; margin: 0 0 20px; }
 
-    .direction { display: flex; gap: 8px; margin-bottom: 12px; }
+    .controls { display: flex; gap: 8px; margin-bottom: 12px; }
+    .direction { display: flex; gap: 8px; flex: 1; }
     .direction button {
       flex: 1; padding: 12px; font-size: 1.1rem;
       border: 2px solid #ccc; border-radius: 10px; background: #fff; cursor: pointer;
     }
     .direction button.active { border-color: #1a7f5a; background: #e6f4ee; font-weight: bold; }
 
+    #mic-btn {
+      width: 64px; font-size: 1.6rem;
+      border: 2px solid #1a7f5a; border-radius: 10px; background: #fff; cursor: pointer;
+    }
+    #mic-btn.recording { background: #c62828; border-color: #c62828; color: #fff; animation: pulse 1.2s infinite; }
+    #mic-btn:disabled { opacity: 0.5; cursor: wait; }
+    @keyframes pulse { 50% { opacity: 0.6; } }
+
+    .status { min-height: 1.4em; margin: 0 0 8px; color: #555; }
+    .status.recording { color: #c62828; font-weight: bold; }
+
     textarea {
       width: 100%; min-height: 110px; padding: 12px; font-size: 1.1rem;
       border: 1px solid #ccc; border-radius: 10px; resize: vertical;
     }
+    textarea.arabic { direction: rtl; font-size: 1.4rem; }
     #translate-btn {
       width: 100%; margin-top: 12px; padding: 14px; font-size: 1.2rem;
       border: none; border-radius: 10px; background: #1a7f5a; color: #fff; cursor: pointer;
@@ -48,13 +61,19 @@
 <body>
   <h1>Darija ⇄ Deutsch</h1>
 
-  <!-- Direction toggle: which language you type, which one you get -->
-  <div class="direction">
-    <button type="button" id="dir-de-ary" class="active">🇩🇪 → 🇲🇦</button>
-    <button type="button" id="dir-ary-de">🇲🇦 → 🇩🇪</button>
+  <!-- Direction toggle + microphone button -->
+  <div class="controls">
+    <div class="direction">
+      <button type="button" id="dir-de-ary" class="active">🇩🇪 → 🇲🇦</button>
+      <button type="button" id="dir-ary-de">🇲🇦 → 🇩🇪</button>
+    </div>
+    <button type="button" id="mic-btn" title="Sprechen">🎤</button>
   </div>
 
-  <textarea id="input-text" placeholder="Text auf Deutsch eingeben…"></textarea>
+  <!-- Recording / listening status -->
+  <p id="status" class="status"></p>
+
+  <textarea id="input-text" placeholder="Text auf Deutsch eingeben oder 🎤 drücken…"></textarea>
   <button type="button" id="translate-btn">Übersetzen</button>
 
   <!-- The answer (or an error) is shown here -->
@@ -62,16 +81,20 @@
 
   <script>
     // ------------------------------------------------------------------
-    // Settings: the backend address and the field names it uses.
-    // If you rename fields in backend/models.py, change them here too.
+    // Settings: the backend addresses and the field names they use.
     // ------------------------------------------------------------------
-    const API_URL = "/api/translate";
+    const TRANSLATE_URL = "/api/translate";
+    const TRANSCRIBE_URL = "/api/transcribe";
+    const MAX_RECORDING_SECONDS = 120;  // stop automatically after 2 minutes
+    const WAV_SAMPLE_RATE = 16000;      // 16 kHz mono is plenty for speech
 
-    let source = "de";   // language you type
+    let source = "de";   // language spoken / typed
     let target = "ary";  // language you get back
 
     const input = document.getElementById("input-text");
     const button = document.getElementById("translate-btn");
+    const micBtn = document.getElementById("mic-btn");
+    const statusEl = document.getElementById("status");
     const result = document.getElementById("result");
     const btnDeAry = document.getElementById("dir-de-ary");
     const btnAryDe = document.getElementById("dir-ary-de");
@@ -83,14 +106,20 @@
       btnDeAry.classList.toggle("active", source === "de");
       btnAryDe.classList.toggle("active", source === "ary");
       input.placeholder = source === "de"
-        ? "Text auf Deutsch eingeben…"
-        : "Kteb b darija… (اكتب بالدارجة)";
+        ? "Text auf Deutsch eingeben oder 🎤 drücken…"
+        : "Kteb b darija… (اكتب بالدارجة) ولا ضغط 🎤";
       result.innerHTML = "";
     }
     btnDeAry.addEventListener("click", () => setDirection("de", "ary"));
     btnAryDe.addEventListener("click", () => setDirection("ary", "de"));
 
-    // --- Helpers to show things in the result box ---
+    // Text box: right-to-left when it contains Arabic letters
+    function updateInputDirection() {
+      input.classList.toggle("arabic", /[؀-ۿ]/.test(input.value));
+    }
+    input.addEventListener("input", updateInputDirection);
+
+    // --- Helpers to show things ---
     function showMessage(text, cssClass) {
       result.innerHTML = "";
       const p = document.createElement("p");
@@ -99,11 +128,16 @@
       result.appendChild(p);
     }
 
+    function setStatus(text, cssClass = "") {
+      statusEl.textContent = text;
+      statusEl.className = "status " + cssClass;
+    }
+
     function showTranslation(data) {
       result.innerHTML = "";
       const main = document.createElement("p");
       main.className = target === "ary" ? "main-text arabic" : "main-text";
-      main.textContent = data.translated_text ?? data.translation ?? "(no translation in the answer)";
+      main.textContent = data.translated_text ?? "(no translation in the answer)";
       result.appendChild(main);
 
       if (data.transliteration) {
@@ -116,35 +150,34 @@
 
     // Turn an error answer from the backend into readable text.
     function errorText(status, body) {
-      if (body && typeof body.detail === "string") return body.detail;          // HTTPException(..., detail="...")
-      if (body && Array.isArray(body.detail)) {                                 // 422: body has the wrong shape
+      if (body && typeof body.detail === "string") return body.detail;
+      if (body && Array.isArray(body.detail)) {
         return "Invalid request: " + body.detail.map(d => `${d.loc.join(".")}: ${d.msg}`).join("; ");
       }
       return `Server error (HTTP ${status}). Look at the server terminal for details.`;
     }
 
-    // --- The "Übersetzen" button: send the bus to the backend ---
+    // Send a request and read the JSON answer. Returns {ok, status, body}.
+    async function callBackend(url, options) {
+      const response = await fetch(url, options);
+      let body = null;
+      try { body = await response.json(); } catch (e) { /* not JSON */ }
+      return { ok: response.ok, status: response.status, body };
+    }
+
+    // --- Translation (as before) ---
     async function translate() {
       const text = input.value;
       button.disabled = true;
       showMessage("Übersetze…", "loading");
-
       try {
-        const response = await fetch(API_URL, {
+        const r = await callBackend(TRANSLATE_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text: text, source: source, target: target }),
         });
-
-        // The answer may not be JSON (e.g. a plain "Internal Server Error").
-        let body = null;
-        try { body = await response.json(); } catch (e) { /* not JSON */ }
-
-        if (response.ok) {
-          showTranslation(body || {});
-        } else {
-          showMessage(errorText(response.status, body), "error");
-        }
+        if (r.ok) showTranslation(r.body || {});
+        else showMessage(errorText(r.status, r.body), "error");
       } catch (e) {
         showMessage("Could not reach the server. Is it running?", "error");
       } finally {
@@ -153,10 +186,164 @@
     }
 
     button.addEventListener("click", translate);
-    // Ctrl + Enter in the text box also translates.
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter" && e.ctrlKey) translate();
     });
+
+    // ------------------------------------------------------------------
+    // Microphone: record WAV in the browser.
+    //
+    // Why WAV and not the browser's MediaRecorder: Chrome records webm, but
+    // Safari/iPhone records mp4, which Gemini does not accept. So we collect
+    // the raw sound samples ourselves (Web Audio API) and pack them into a WAV
+    // file, which every browser can do and Gemini accepts. No extra software.
+    // ------------------------------------------------------------------
+    let recording = null;  // { stream, context, processor, chunks, inputRate, timer, startedAt }
+
+    async function startRecording() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showMessage("Das Mikrofon geht nur über http://localhost oder https:// (nicht über eine normale http-Adresse).", "error");
+        return;
+      }
+      let stream;
+      try {
+        // Asks the browser for microphone permission (a popup the first time)
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+        });
+      } catch (e) {
+        if (e.name === "NotAllowedError" || e.name === "SecurityError") {
+          showMessage("Mikrofon-Zugriff verweigert. Erlaube das Mikrofon in den Browser-Einstellungen (Schloss-Symbol neben der Adresse) und lade die Seite neu.", "error");
+        } else if (e.name === "NotFoundError") {
+          showMessage("Kein Mikrofon gefunden.", "error");
+        } else {
+          showMessage("Mikrofon konnte nicht gestartet werden: " + e.message, "error");
+        }
+        return;
+      }
+
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const context = new AudioCtx();
+      const mic = context.createMediaStreamSource(stream);
+      // Gets small blocks of sound samples while recording.
+      const processor = context.createScriptProcessor(4096, 1, 1);
+      const chunks = [];
+      processor.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      mic.connect(processor);
+      processor.connect(context.destination);
+
+      recording = { stream, context, processor, chunks, inputRate: context.sampleRate, startedAt: Date.now() };
+      recording.timer = setInterval(() => {
+        const seconds = Math.floor((Date.now() - recording.startedAt) / 1000);
+        setStatus(`🔴 Aufnahme läuft… ${seconds} s (nochmal drücken zum Stoppen)`, "recording");
+        if (seconds >= MAX_RECORDING_SECONDS) stopRecording();
+      }, 250);
+
+      micBtn.classList.add("recording");
+      micBtn.textContent = "⏹";
+      setStatus("🔴 Aufnahme läuft… 0 s (nochmal drücken zum Stoppen)", "recording");
+      result.innerHTML = "";
+    }
+
+    async function stopRecording() {
+      const rec = recording;
+      recording = null;
+      clearInterval(rec.timer);
+      rec.processor.disconnect();
+      rec.stream.getTracks().forEach(t => t.stop());  // turns the microphone off
+      await rec.context.close();
+
+      micBtn.classList.remove("recording");
+      micBtn.textContent = "🎤";
+
+      const wav = encodeWav(rec.chunks, rec.inputRate, WAV_SAMPLE_RATE);
+      await transcribeAndTranslate(wav);
+    }
+
+    micBtn.addEventListener("click", () => {
+      if (recording) stopRecording();
+      else startRecording();
+    });
+
+    // Send the recording to the backend, put the transcript in the text box,
+    // then translate it automatically.
+    async function transcribeAndTranslate(wavBlob) {
+      micBtn.disabled = true;
+      button.disabled = true;
+      setStatus("👂 Höre zu…");
+      try {
+        const form = new FormData();
+        form.append("audio", wavBlob, "recording.wav");
+        form.append("language", source);
+        const r = await callBackend(TRANSCRIBE_URL, { method: "POST", body: form });
+        if (!r.ok) {
+          showMessage(errorText(r.status, r.body), "error");
+          return;
+        }
+        const text = (r.body && r.body.text || "").trim();
+        if (!text) {
+          showMessage("Nichts verstanden. Bitte nochmal sprechen.", "error");
+          return;
+        }
+        input.value = text;          // you can correct it and press "Übersetzen" again
+        updateInputDirection();
+        setStatus("");
+        button.disabled = false;
+        await translate();
+      } catch (e) {
+        showMessage("Could not reach the server. Is it running?", "error");
+      } finally {
+        setStatus("");
+        micBtn.disabled = false;
+        button.disabled = false;
+      }
+    }
+
+    // Pack the recorded samples into a WAV file (16-bit, mono, outRate Hz).
+    function encodeWav(chunks, inRate, outRate) {
+      // 1. Join all blocks into one long list of samples
+      let length = 0;
+      for (const c of chunks) length += c.length;
+      const samples = new Float32Array(length);
+      let offset = 0;
+      for (const c of chunks) { samples.set(c, offset); offset += c.length; }
+
+      // 2. Reduce the sample rate (e.g. 48000 -> 16000) by averaging neighbours
+      const ratio = inRate / outRate;
+      const outLength = Math.floor(samples.length / ratio);
+      const down = new Float32Array(outLength);
+      for (let i = 0; i < outLength; i++) {
+        const start = Math.floor(i * ratio);
+        const end = Math.min(Math.floor((i + 1) * ratio), samples.length);
+        let sum = 0;
+        for (let j = start; j < end; j++) sum += samples[j];
+        down[i] = end > start ? sum / (end - start) : 0;
+      }
+
+      // 3. Write the WAV header (44 bytes) + the samples as 16-bit numbers
+      const buffer = new ArrayBuffer(44 + down.length * 2);
+      const view = new DataView(buffer);
+      const writeText = (pos, text) => { for (let i = 0; i < text.length; i++) view.setUint8(pos + i, text.charCodeAt(i)); };
+      writeText(0, "RIFF");
+      view.setUint32(4, 36 + down.length * 2, true);
+      writeText(8, "WAVE");
+      writeText(12, "fmt ");
+      view.setUint32(16, 16, true);          // size of the format block
+      view.setUint16(20, 1, true);           // 1 = PCM (plain samples)
+      view.setUint16(22, 1, true);           // 1 channel (mono)
+      view.setUint32(24, outRate, true);     // samples per second
+      view.setUint32(28, outRate * 2, true); // bytes per second
+      view.setUint16(32, 2, true);           // bytes per sample
+      view.setUint16(34, 16, true);          // bits per sample
+      writeText(36, "data");
+      view.setUint32(40, down.length * 2, true);
+      let pos = 44;
+      for (let i = 0; i < down.length; i++, pos += 2) {
+        const s = Math.max(-1, Math.min(1, down[i]));
+        view.setInt16(pos, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
   </script>
 </body>
 </html>

@@ -3,8 +3,8 @@
 A personal web app that translates between German and Moroccan Darija,
 so family members who speak different languages can talk to each other.
 
-Right now it translates typed text between German and Darija with Google Gemini.
-Speech (microphone and reading aloud) comes in later steps.
+Right now it translates between German and Darija with Google Gemini, from typed
+text or from speech (microphone). Reading the translation aloud comes in a later step.
 
 ## What you need
 
@@ -91,8 +91,18 @@ sentence and press **Übersetzen**. Darija is shown in Arabic script with the
 Latin spelling (Arabizi) below. A translation usually takes about 3–5 seconds;
 when Gemini is busy it can take longer.
 
-The instructions sent to Gemini are in `backend/resources/gemini_prompt.txt`.
+**Speak instead of typing:** press 🎤, speak, press ⏹ to stop. The browser asks
+for microphone permission the first time (allow it). What you said appears in the
+text box (you can correct it), and it is translated automatically. The direction
+buttons tell the app which language you speak. The microphone only works on
+`http://localhost` or `https://` addresses.
+
+The instructions sent to Gemini are in `backend/resources/gemini_prompt.txt`
+(translation) and `backend/resources/gemini_transcribe_prompt.txt` (speech-to-text).
 You can edit them without restarting the server.
+
+The server window shows how long each Gemini call took, e.g.
+`INFO: transcribe: 3.1 s (ok, 224 KB audio)` and `INFO: translate: 2.4 s (ok)`.
 
 ## Run the tests
 
@@ -100,7 +110,8 @@ You can edit them without restarting the server.
 python -m pytest
 ```
 
-The tests use a fake translator, so they don't call Gemini and don't need a key.
+The tests use a fake translator and a fake transcriber, so they don't call Gemini
+and don't need a key.
 
 ## Project layout
 
@@ -109,8 +120,10 @@ backend/
   main.py          the web server (FastAPI) and its routes
   config.py        settings read from .env
   models.py        the request / result data shapes
-  providers/       one module per AI provider (base.py = the interface, gemini_provider.py)
-  resources/       the prompt (instructions) for Gemini
+  providers/       one module per AI provider and task
+                   (base.py = the interfaces, gemini_provider.py = translation,
+                    gemini_transcriber.py = speech-to-text)
+  resources/       the prompts (instructions) for Gemini
 frontend/
   index.html       the web page
 tests/             automatic tests (python -m pytest)

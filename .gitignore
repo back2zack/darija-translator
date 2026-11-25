@@ -14,3 +14,7 @@ play_book_python/
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Evaluation data: private family sentences and voice recordings
+eval/data/
+eval/results/

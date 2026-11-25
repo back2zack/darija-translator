@@ -12,3 +12,9 @@ class TranslationResult(BaseModel):
 
     translated_text: str
     transliteration: str
+
+
+class TranscriptionResult(BaseModel):
+    """What a transcriber returns: the words that were said, as text."""
+
+    text: str  # empty string if nothing intelligible was said
