@@ -1,18 +1,29 @@
-"""Translation with the Google Gemini API (google-genai SDK, Interactions API)."""
+"""Google Gemini provider (google-genai SDK, Interactions API).
 
+One file per provider: it holds every service Gemini does for us
+(GeminiTranslator, GeminiTranscriber) plus the parts they share
+(error sorting, short retries, timeouts).
+"""
+
+import base64
 import time
 
 from pydantic import ValidationError
 from google import genai
 from google.genai import types
+
 # interactions.create() raises its own error family. It lives in a module whose
 # name starts with "_" (internal to the SDK), so this import may need updating
 # when google-genai is upgraded. google.genai.errors.APIError does NOT catch it.
-from google.genai._interactions import APIConnectionError, APIStatusError, APITimeoutError
+from google.genai._interactions import (
+    APIConnectionError,
+    APIStatusError,
+    APITimeoutError,
+)
 from google.genai._interactions import APIError as GeminiAPIError
 
 from backend.config import Config
-from backend.models import TranslateRequest, TranslationResult
+from backend.models import TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
     ERROR_AUTH,
     ERROR_BAD_ANSWER,
@@ -22,9 +33,15 @@ from backend.providers.base import (
     ERROR_RATE_LIMITED,
     ERROR_TIMEOUT,
     ProviderError,
+    Transcriber,
+    TranscriptionError,
     TranslationError,
     Translator,
 )
+
+# Max seconds to wait for one transcription. Listening takes a bit longer than
+# translating text, but a short sentence normally takes only a few seconds.
+GEMINI_TRANSCRIBE_TIMEOUT_SECONDS = 15
 
 # Max seconds to wait for one Gemini call. The SDK default is "wait forever",
 # which made some calls hang for minutes when Gemini was overloaded.
@@ -52,7 +69,9 @@ def classify_gemini_error(error: GeminiAPIError, api_key: str = "") -> tuple[str
     message = str(error)
     if api_key:
         message = message.replace(api_key, "<key>")
-    description = f"{type(error).__name__}{f' {status}' if status else ''}: {message[:300]}"
+    description = (
+        f"{type(error).__name__}{f' {status}' if status else ''}: {message[:300]}"
+    )
 
     # Order matters: APITimeoutError is a kind of APIConnectionError, so check it first.
     if isinstance(error, APITimeoutError):
@@ -87,7 +106,9 @@ GEMINI_TOTAL_SECONDS = 20
 MIN_SECONDS_FOR_A_TRY = 3
 
 
-def call_gemini(client, api_key: str, error_class: type[ProviderError], timeout: float, **request):
+def call_gemini(
+    client, api_key: str, error_class: type[ProviderError], timeout: float, **request
+):
     """Call client.interactions.create(**request), retrying a few times on overload.
 
     Returns the interaction. On failure it raises error_class (TranslationError or
@@ -101,17 +122,23 @@ def call_gemini(client, api_key: str, error_class: type[ProviderError], timeout:
         # Each try waits at most `timeout`, but never past the total deadline.
         seconds_left = deadline - time.monotonic()
         try:
-            return client.interactions.create(timeout=min(timeout, seconds_left), **request)
+            return client.interactions.create(
+                timeout=min(timeout, seconds_left), **request
+            )
         except GeminiAPIError as e:
             kind, description = classify_gemini_error(e, api_key)
             description = f"{description} [try {try_number} of {max_tries}]"
 
             if kind not in RETRY_KINDS or try_number == max_tries:
-                raise error_class(description, kind=kind) from e  # not worth retrying / no tries left
+                raise error_class(
+                    description, kind=kind
+                ) from e  # not worth retrying / no tries left
 
             pause = RETRY_PAUSES_SECONDS[try_number - 1]
             if time.monotonic() + pause + MIN_SECONDS_FOR_A_TRY > deadline:
-                raise error_class(description, kind=kind) from e  # no time left for another try
+                raise error_class(
+                    description, kind=kind
+                ) from e  # no time left for another try
 
             time.sleep(pause)
 
@@ -160,4 +187,73 @@ class GeminiTranslator(Translator):
             return TranslationResult.model_validate_json(interaction.output_text)
         except ValidationError as e:
             # Gemini answered, but not in the JSON shape we asked for
-            raise TranslationError(f"unexpected answer shape: {e.error_count()} validation error(s)", kind=ERROR_BAD_ANSWER) from e
+            raise TranslationError(
+                f"unexpected answer shape: {e.error_count()} validation error(s)",
+                kind=ERROR_BAD_ANSWER,
+            ) from e
+
+
+class GeminiTranscriber(Transcriber):
+    """The Gemini speech-to-text provider."""
+
+    def __init__(self, config: Config):
+        self.api_key = config.gemini_api_key
+        self.model = config.gemini_model
+        self.transcriber_prompt_file = config.transcribe_prompt_file
+        # Same as the translator: SDK retries off, call_gemini does short retries itself.
+        self.client = genai.Client(
+            api_key=self.api_key,
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=GEMINI_ATTEMPTS)
+            ),
+        )
+
+    def transcribe(
+        self, audio: bytes, mime_type: str, language: str
+    ) -> TranscriptionResult:
+        """Send the audio to Gemini and return what was said, as text.
+
+        audio:     the recorded sound file, as raw bytes
+        mime_type: the file type, e.g. "audio/wav"
+        language:  the spoken language, e.g. "de" or "ary"
+        """
+        # Read the prompt on every call, so it can be tuned without restarting the server.
+        system_prompt = self.transcriber_prompt_file.read_text(encoding="utf-8")
+
+        lang = LANGUAGE_NAMES[language]
+
+        data_input = [
+            {
+                "type": "text",
+                "text": f"The speaker is speaking {lang}. Transcribe the audio.",
+            },
+            {
+                "type": "audio",
+                "data": base64.b64encode(audio).decode("ascii"),
+                "mime_type": mime_type,
+            },
+        ]
+        response_format = {
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": TranscriptionResult.model_json_schema(),
+        }
+
+        interaction = call_gemini(
+            self.client,
+            self.api_key,
+            TranscriptionError,
+            timeout=GEMINI_TRANSCRIBE_TIMEOUT_SECONDS,
+            model=self.model,
+            system_instruction=system_prompt,
+            input=data_input,
+            response_format=response_format,
+        )
+        try:
+            return TranscriptionResult.model_validate_json(interaction.output_text)
+        except ValidationError as e:
+            # Only the number of problems: the details could contain what was said.
+            raise TranscriptionError(
+                f"unexpected answer shape: {e.error_count()} validation error(s)",
+                kind=ERROR_BAD_ANSWER,
+            ) from e

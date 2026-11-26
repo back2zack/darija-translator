@@ -28,8 +28,7 @@ from backend.providers.base import (
     TranslationError,
     Translator,
 )
-from backend.providers.gemini_provider import GeminiTranslator
-from backend.providers.gemini_transcriber import GeminiTranscriber
+from backend.providers.gemini_provider import GeminiTranscriber, GeminiTranslator
 
 # Folder that holds the web page (frontend/), found relative to this file
 # so the app works no matter which folder you start it from.
@@ -42,8 +41,18 @@ SUPPORTED_LANGUAGES = {"de", "ary"}  # "de" = German, "ary" = Moroccan Darija
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
 # Audio file types Gemini accepts (from the Gemini audio docs / the SDK).
 SUPPORTED_AUDIO_TYPES = {
-    "audio/wav", "audio/mp3", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac",
-    "audio/mpeg", "audio/m4a", "audio/l16", "audio/opus", "audio/alaw", "audio/mulaw",
+    "audio/wav",
+    "audio/mp3",
+    "audio/aiff",
+    "audio/aac",
+    "audio/ogg",
+    "audio/flac",
+    "audio/mpeg",
+    "audio/m4a",
+    "audio/l16",
+    "audio/opus",
+    "audio/alaw",
+    "audio/mulaw",
     "audio/webm",
 }
 
@@ -69,6 +78,7 @@ def provider_failure(task: str, error: ProviderError, seconds: float) -> HTTPExc
     message = ERROR_MESSAGES.get(error.kind, ERROR_MESSAGES[ERROR_OTHER])
     # 502 "Bad Gateway" = the service we depend on (Gemini) failed, not our server.
     return HTTPException(status_code=502, detail=message)
+
 
 # Timing lines go to the server output, e.g. "transcribe: 2.8 s (ok)".
 # Using uvicorn's logger makes them appear next to uvicorn's own lines.
@@ -103,6 +113,7 @@ def check_gemini_key(app_config: Config) -> None:
 # ---------------------------------------------------------------------------
 # Translation
 # ---------------------------------------------------------------------------
+
 
 @lru_cache
 def build_translator() -> Translator:
@@ -140,14 +151,21 @@ def translate(
     """Translate text between German and Darija."""
     text = request.text.strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Please type some text to translate.")
-    if request.source not in SUPPORTED_LANGUAGES or request.target not in SUPPORTED_LANGUAGES:
+        raise HTTPException(
+            status_code=400, detail="Please type some text to translate."
+        )
+    if (
+        request.source not in SUPPORTED_LANGUAGES
+        or request.target not in SUPPORTED_LANGUAGES
+    ):
         raise HTTPException(
             status_code=400,
             detail=f"Unknown language. Use one of: {', '.join(sorted(SUPPORTED_LANGUAGES))}.",
         )
     if request.source == request.target:
-        raise HTTPException(status_code=400, detail="Source and target language must be different.")
+        raise HTTPException(
+            status_code=400, detail="Source and target language must be different."
+        )
 
     start = time.perf_counter()
     try:
@@ -162,6 +180,8 @@ def translate(
 # Speech-to-text
 # ---------------------------------------------------------------------------
 
+
+# ---------------> why this inside the get_transcriber() function? B
 @lru_cache
 def build_transcriber() -> Transcriber:
     """Build the speech-to-text provider chosen in .env (TRANSCRIBER_PROVIDER), once."""
@@ -183,8 +203,8 @@ def get_transcriber() -> Transcriber:
 
 @app.post("/api/transcribe")
 def transcribe(
-    audio: UploadFile = File(...),   # the recorded sound file (multipart upload)
-    language: str = Form(...),       # the spoken language: "de" or "ary"
+    audio: UploadFile = File(...),  # the recorded sound file (multipart upload)
+    language: str = Form(...),  # the spoken language: "de" or "ary"
     transcriber: Transcriber = Depends(get_transcriber),
 ) -> TranscriptionResult:
     """Turn a recording of German or Darija speech into text."""
@@ -197,20 +217,32 @@ def transcribe(
     # "audio/webm;codecs=opus" -> "audio/webm"
     mime_type = (audio.content_type or "").split(";")[0].strip().lower()
     if mime_type not in SUPPORTED_AUDIO_TYPES:
-        raise HTTPException(status_code=400, detail=f"Unsupported audio format: {mime_type or 'unknown'}.")
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported audio format: {mime_type or 'unknown'}.",
+        )
 
     # Read at most one byte more than allowed, to notice a too-large file
     # without loading a huge file into memory.
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if not data:
-        raise HTTPException(status_code=400, detail="The recording is empty. Please try again.")
+        raise HTTPException(
+            status_code=400, detail="The recording is empty. Please try again."
+        )
     if len(data) > MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=400, detail="The recording is too long. Please keep it under 5 minutes.")
+        raise HTTPException(
+            status_code=400,
+            detail="The recording is too long. Please keep it under 5 minutes.",
+        )
 
     start = time.perf_counter()
     try:
         result = transcriber.transcribe(data, mime_type, language)
     except TranscriptionError as e:
         raise provider_failure("transcribe", e, time.perf_counter() - start)
-    log.info("transcribe: %.1f s (ok, %d KB audio)", time.perf_counter() - start, len(data) // 1024)
+    log.info(
+        "transcribe: %.1f s (ok, %d KB audio)",
+        time.perf_counter() - start,
+        len(data) // 1024,
+    )
     return result

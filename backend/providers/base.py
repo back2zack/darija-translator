@@ -10,13 +10,13 @@ from backend.models import TranscriptionResult, TranslationResult, TranslateRequ
 
 # What kind of failure happened. Every provider sorts its own errors into these
 # kinds, so main.py can show the right message without knowing the provider.
-ERROR_OVERLOADED = "overloaded"      # the service is too busy (HTTP 503)
+ERROR_OVERLOADED = "overloaded"  # the service is too busy (HTTP 503)
 ERROR_RATE_LIMITED = "rate_limited"  # too many requests / quota used up (HTTP 429)
-ERROR_TIMEOUT = "timeout"            # no answer within our time limit
-ERROR_AUTH = "auth"                  # API key wrong or not allowed (HTTP 401 / 403)
-ERROR_CONNECTION = "connection"      # no connection to the service (network problem)
-ERROR_BAD_ANSWER = "bad_answer"      # the service answered, but not in the expected shape
-ERROR_OTHER = "other"                # anything else
+ERROR_TIMEOUT = "timeout"  # no answer within our time limit
+ERROR_AUTH = "auth"  # API key wrong or not allowed (HTTP 401 / 403)
+ERROR_CONNECTION = "connection"  # no connection to the service (network problem)
+ERROR_BAD_ANSWER = "bad_answer"  # the service answered, but not in the expected shape
+ERROR_OTHER = "other"  # anything else
 
 
 class ProviderError(Exception):
@@ -34,7 +34,9 @@ class ProviderError(Exception):
 
 class TranslationError(ProviderError):
     """Raised when a translation fails for any reason."""
+
     pass
+
 
 class Translator(ABC):
     """The interface every translation provider must implement."""
@@ -47,6 +49,7 @@ class Translator(ABC):
 
 class TranscriptionError(ProviderError):
     """Raised when a transcription fails for any reason (service down, timeout, bad answer)."""
+
     pass
 
 
@@ -54,7 +57,9 @@ class Transcriber(ABC):
     """The interface every speech-to-text provider must implement."""
 
     @abstractmethod
-    def transcribe(self, audio: bytes, mime_type: str, language: str) -> TranscriptionResult:
+    def transcribe(
+        self, audio: bytes, mime_type: str, language: str
+    ) -> TranscriptionResult:
         """Write down what is said in `audio`.
 
         audio:     the recorded sound file, as raw bytes

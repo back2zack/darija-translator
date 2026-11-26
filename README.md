@@ -120,9 +120,9 @@ backend/
   main.py          the web server (FastAPI) and its routes
   config.py        settings read from .env
   models.py        the request / result data shapes
-  providers/       one module per AI provider and task
-                   (base.py = the interfaces, gemini_provider.py = translation,
-                    gemini_transcriber.py = speech-to-text)
+  providers/       one module per AI provider, holding all its services
+                   (base.py = the interfaces, gemini_provider.py = Gemini
+                    translation + speech-to-text)
   resources/       the prompts (instructions) for Gemini
 frontend/
   index.html       the web page
