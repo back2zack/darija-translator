@@ -12,8 +12,10 @@ PROJECT_DIR = BACKEND_DIR.parent
 # If .env does not exist, nothing happens and the app still starts.
 load_dotenv(PROJECT_DIR / ".env")
 
+
 class Config:
     """Configuration settings for the application."""
+
     def __init__(self):
         self.translator_provider = os.environ.get("TRANSLATOR_PROVIDER", "gemini")
         self.gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
@@ -24,12 +26,17 @@ class Config:
         if os.path.exists(PROMPTS_DIR):
             self.prompts_dir = PROMPTS_DIR
         else:
-            raise FileNotFoundError(f"Prompt file not found at {PROMPTS_DIR}. Please ensure the file exists.")
+            raise FileNotFoundError(
+                f"Prompt file not found at {PROMPTS_DIR}. Please ensure the file exists."
+            )
 
         # Speech-to-text settings (same pattern as translation)
         self.transcriber_provider = os.environ.get("TRANSCRIBER_PROVIDER", "gemini")
-        transcribe_prompt_file = BACKEND_DIR / "resources" / "gemini_transcribe_prompt.txt"
+        transcribe_prompt_file = (
+            BACKEND_DIR / "resources" / "gemini_transcribe_prompt.txt"
+        )
         if not transcribe_prompt_file.exists():
-            raise FileNotFoundError(f"Prompt file not found at {transcribe_prompt_file}. Please ensure the file exists.")
+            raise FileNotFoundError(
+                f"Prompt file not found at {transcribe_prompt_file}. Please ensure the file exists."
+            )
         self.transcribe_prompt_file = transcribe_prompt_file
-        
