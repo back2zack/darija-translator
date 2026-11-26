@@ -18,3 +18,7 @@ __pycache__/
 # Evaluation data: private family sentences and voice recordings
 eval/data/
 eval/results/
+
+# Claude Code: worktrees for parallel sessions and personal local settings
+.claude/worktrees/
+.claude/settings.local.json
