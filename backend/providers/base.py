@@ -3,10 +3,11 @@
 One interface per AI task, so each task can use (and compare) its own providers:
 - Translator:  text in one language -> text in the other language
 - Transcriber: recorded speech (audio) -> text (speech-to-text)
+- Synthesizer: text -> spoken audio (text-to-speech)
 """
 
 from abc import ABC, abstractmethod
-from backend.models import TranscriptionResult, TranslationResult, TranslateRequest
+from backend.models import SpeechResult, TranscriptionResult, TranslationResult, TranslateRequest
 
 # What kind of failure happened. Every provider sorts its own errors into these
 # kinds, so main.py can show the right message without knowing the provider.
@@ -65,5 +66,24 @@ class Transcriber(ABC):
         audio:     the recorded sound file, as raw bytes
         mime_type: the file type, e.g. "audio/wav"
         language:  the spoken language, "de" or "ary"
+        """
+        pass
+
+
+class SynthesisError(ProviderError):
+    """Raised when text-to-speech fails for any reason (service down, timeout, bad answer)."""
+
+    pass
+
+
+class Synthesizer(ABC):
+    """The interface every text-to-speech provider must implement."""
+
+    @abstractmethod
+    def synthesize(self, text: str, language: str) -> SpeechResult:
+        """Read `text` aloud and return the audio.
+
+        text:      what to say (German text, or Darija in Arabic script)
+        language:  the language of the text, "de" or "ary"
         """
         pass

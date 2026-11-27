@@ -10,10 +10,10 @@ from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
 from backend.config import Config
-from backend.models import TranscriptionResult, TranslateRequest, TranslationResult
+from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
     ERROR_AUTH,
     ERROR_BAD_ANSWER,
@@ -23,12 +23,18 @@ from backend.providers.base import (
     ERROR_RATE_LIMITED,
     ERROR_TIMEOUT,
     ProviderError,
+    SynthesisError,
+    Synthesizer,
     Transcriber,
     TranscriptionError,
     TranslationError,
     Translator,
 )
-from backend.providers.gemini_provider import GeminiTranscriber, GeminiTranslator
+from backend.providers.gemini_provider import (
+    GeminiSynthesizer,
+    GeminiTranscriber,
+    GeminiTranslator,
+)
 
 # Folder that holds the web page (frontend/), found relative to this file
 # so the app works no matter which folder you start it from.
@@ -246,3 +252,56 @@ def transcribe(
         len(data) // 1024,
     )
     return result
+
+
+# ---------------------------------------------------------------------------
+# Text-to-speech
+# ---------------------------------------------------------------------------
+
+
+@lru_cache
+def build_synthesizer() -> Synthesizer:
+    """Build the text-to-speech provider chosen in .env (TTS_PROVIDER), once."""
+    app_config = Config()
+    if app_config.tts_provider == "gemini":
+        check_gemini_key(app_config)
+        return GeminiSynthesizer(config=app_config)
+
+    raise HTTPException(
+        status_code=500,
+        detail=f"Unknown TTS_PROVIDER in .env: {app_config.tts_provider!r}",
+    )
+
+
+def get_synthesizer() -> Synthesizer:
+    """Give the route its synthesizer (tests replace this with a fake one)."""
+    return build_synthesizer()
+
+
+@app.post("/api/speak")
+def speak(
+    request: SpeakRequest,
+    synthesizer: Synthesizer = Depends(get_synthesizer),
+) -> Response:
+    """Read a text aloud: returns an audio file (not JSON) that the page plays."""
+    text = request.text.strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Please give some text to read aloud.")
+    if request.language not in SUPPORTED_LANGUAGES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown language. Use one of: {', '.join(sorted(SUPPORTED_LANGUAGES))}.",
+        )
+
+    start = time.perf_counter()
+    try:
+        result = synthesizer.synthesize(text, request.language)
+    except SynthesisError as e:
+        raise provider_failure("speak", e, time.perf_counter() - start)
+    log.info(
+        "speak: %.1f s (ok, %d KB audio)",
+        time.perf_counter() - start,
+        len(result.audio) // 1024,
+    )
+    # Response = send raw bytes; media_type tells the browser it's a sound file.
+    return Response(content=result.audio, media_type=result.mime_type)

@@ -20,3 +20,17 @@ class TranscriptionResult(BaseModel):
     """What a transcriber returns: the words that were said, as text."""
 
     text: str  # empty string if nothing intelligible was said
+
+
+class SpeakRequest(BaseModel):
+    """The JSON body for /api/speak: which text to read aloud, in which language."""
+
+    text: str
+    language: str  # "de" or "ary"
+
+
+class SpeechResult(BaseModel):
+    """What a synthesizer returns: a playable audio file, as raw bytes, and its type."""
+
+    audio: bytes
+    mime_type: str  # e.g. "audio/wav"

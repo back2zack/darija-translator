@@ -40,3 +40,19 @@ class Config:
                 f"Prompt file not found at {transcribe_prompt_file}. Please ensure the file exists."
             )
         self.transcribe_prompt_file = transcribe_prompt_file
+
+        # Text-to-speech settings. Model and voice are settings, so trying another
+        # one means changing .env only (see the sample comparison in the report).
+        self.tts_provider = os.environ.get("TTS_PROVIDER", "gemini")
+        self.gemini_tts_model = os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts"
+        self.gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE") or "Sulafat"
+        # One style instruction per language ("how to speak"), e.g. Moroccan Darija for "ary".
+        self.tts_style_files = {
+            language: BACKEND_DIR / "resources" / f"gemini_tts_style_{language}.txt"
+            for language in ("de", "ary")
+        }
+        for style_file in self.tts_style_files.values():
+            if not style_file.exists():
+                raise FileNotFoundError(
+                    f"Style file not found at {style_file}. Please ensure the file exists."
+                )
