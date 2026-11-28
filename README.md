@@ -86,21 +86,29 @@ When you see `Uvicorn running on http://127.0.0.1:8000`, open your browser at:
 
 ## Translate
 
-On <http://localhost:8000>, choose the direction (🇩🇪 → 🇲🇦 or 🇲🇦 → 🇩🇪), type a
-sentence and press **Übersetzen**. Darija is shown in Arabic script with the
-Latin spelling (Arabizi) below. A translation usually takes about 3–5 seconds;
-when Gemini is busy it can take longer.
+On <http://localhost:8000> you see a conversation screen:
 
-**Speak instead of typing:** press 🎤, speak, press ⏹ to stop. The browser asks
-for microphone permission the first time (allow it). What you said appears in the
-text box (you can correct it), and it is translated automatically. The direction
-buttons tell the app which language you speak. The microphone only works on
-`http://localhost` or `https://` addresses.
+- **Two big buttons:** 🇩🇪 **Deutsch sprechen** and 🇲🇦 **Darija hdar**. Press the
+  one for the language you speak, talk, and press it again (⏹ Stopp) to finish.
+  The browser asks for microphone permission the first time (allow it).
+- The app writes down what was said, translates it into the other language and
+  shows it as a bubble in the conversation: the original small, the translation
+  big. Darija is shown in Arabic script with the Latin spelling (Arabizi) below.
+- **Automatisch vorlesen** (top right): the translation is read aloud after each
+  turn. Each bubble also has a 🔊 button to replay it. Untick the box to save the
+  text-to-speech quota.
+- **Typing instead of speaking:** the small field at the bottom. The flag button
+  next to it chooses the language you type in.
+- Errors appear as a red bubble in the conversation. The conversation is not
+  saved: reloading the page starts a new one.
 
-**Listen to the translation:** press 🔊 under the result. The first time takes a
-few seconds ("⏳ Lade Audio…"); pressing it again replays at once. The model and
-voice are set in `.env` (`GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`), so you can try
-another one without changing code (restart the server after changing `.env`).
+A turn usually takes a few seconds (listen ~3 s, translate ~2–5 s, voice ~3 s).
+The microphone only works on `http://localhost` or `https://` addresses.
+
+The text-to-speech model and voice are set in `.env` (`GEMINI_TTS_MODEL`,
+`GEMINI_TTS_VOICE`), so you can try another one without changing code (restart
+the server after changing `.env`). The server keeps the audio of sentences it
+already read aloud in memory, so replaying them costs no quota (lost on restart).
 
 The instructions sent to Gemini are in `backend/resources/gemini_prompt.txt`
 (translation), `backend/resources/gemini_transcribe_prompt.txt` (speech-to-text)

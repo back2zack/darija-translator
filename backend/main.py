@@ -30,6 +30,7 @@ from backend.providers.base import (
     TranslationError,
     Translator,
 )
+from backend.providers.cache import CachedSynthesizer
 from backend.providers.gemini_provider import (
     GeminiSynthesizer,
     GeminiTranscriber,
@@ -261,11 +262,18 @@ def transcribe(
 
 @lru_cache
 def build_synthesizer() -> Synthesizer:
-    """Build the text-to-speech provider chosen in .env (TTS_PROVIDER), once."""
+    """Build the text-to-speech provider chosen in .env (TTS_PROVIDER), once.
+
+    It's wrapped in a CachedSynthesizer: a sentence that was already read aloud
+    is answered from memory, without a new (quota-limited) call.
+    """
     app_config = Config()
     if app_config.tts_provider == "gemini":
         check_gemini_key(app_config)
-        return GeminiSynthesizer(config=app_config)
+        return CachedSynthesizer(
+            GeminiSynthesizer(config=app_config),
+            settings=("gemini", app_config.gemini_tts_model, app_config.gemini_tts_voice),
+        )
 
     raise HTTPException(
         status_code=500,

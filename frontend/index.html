@@ -2,234 +2,188 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- viewport-fit=cover: use the whole iPhone screen; safe-area padding below keeps buttons reachable -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Darija ⇄ Deutsch</title>
   <style>
     * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
     body {
       font-family: system-ui, sans-serif;
-      max-width: 600px;
-      margin: 0 auto;
-      padding: 24px 16px;
       color: #222;
-      background: #fafafa;
+      background: #f2f2f2;
+      /* The page is one column: header, conversation (scrolls), controls at the bottom */
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      max-width: 700px;
+      margin: 0 auto;
+      overflow: hidden;
     }
-    h1 { text-align: center; font-size: 1.8rem; margin: 0 0 20px; }
 
-    .controls { display: flex; gap: 8px; margin-bottom: 12px; }
-    .direction { display: flex; gap: 8px; flex: 1; }
-    .direction button {
-      flex: 1; padding: 12px; font-size: 1.1rem;
-      border: 2px solid #ccc; border-radius: 10px; background: #fff; cursor: pointer;
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 10px 14px; background: #1a7f5a; color: #fff;
     }
-    .direction button.active { border-color: #1a7f5a; background: #e6f4ee; font-weight: bold; }
+    header h1 { font-size: 1.2rem; margin: 0; }
+    .autoplay { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; }
+    .autoplay input { width: 22px; height: 22px; }
 
-    #mic-btn {
-      width: 64px; font-size: 1.6rem;
+    /* ---- Conversation list ---- */
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .hint { color: #666; text-align: center; margin: auto 10px; line-height: 1.5; }
+
+    .turn {
+      max-width: 88%;
+      padding: 10px 12px;
+      border-radius: 14px;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.12);
+      overflow-wrap: anywhere;
+    }
+    .turn.from-de { align-self: flex-start; border-bottom-left-radius: 4px; }
+    .turn.from-ary { align-self: flex-end; border-bottom-right-radius: 4px; background: #e6f4ee; }
+    .turn.error {
+      align-self: center; max-width: 95%;
+      background: #fdecea; color: #b00020; border: 1px solid #f5c2c0;
+    }
+    .who { font-size: 0.8rem; color: #777; margin-bottom: 2px; }
+    .original { font-size: 0.95rem; color: #555; }
+    .translation { font-size: 1.45rem; margin-top: 6px; line-height: 1.4; }
+    .arabic { direction: rtl; text-align: right; font-size: 1.7rem; line-height: 1.6; }
+    .original.arabic { font-size: 1.1rem; }
+    .latin { margin-top: 4px; color: #555; font-style: italic; }
+    .turn-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+    .replay {
+      min-width: 48px; min-height: 44px; font-size: 1.3rem;
       border: 2px solid #1a7f5a; border-radius: 10px; background: #fff; cursor: pointer;
     }
-    #mic-btn.recording { background: #c62828; border-color: #c62828; color: #fff; animation: pulse 1.2s infinite; }
-    #mic-btn:disabled { opacity: 0.5; cursor: wait; }
-    @keyframes pulse { 50% { opacity: 0.6; } }
+    .replay:disabled { opacity: 0.5; cursor: wait; }
+    .turn-status { color: #555; font-size: 0.95rem; }
+    .turn-status.error { color: #b00020; }
+    .turn-status.tap { color: #1a7f5a; font-weight: bold; cursor: pointer; }
 
-    .status { min-height: 1.4em; margin: 0 0 8px; color: #555; }
-    .status.recording { color: #c62828; font-weight: bold; }
+    /* ---- Controls at the bottom ---- */
+    .controls {
+      padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      background: #fff; border-top: 1px solid #ddd;
+    }
+    #status { min-height: 1.3em; margin: 0 0 8px; text-align: center; color: #555; }
+    #status.recording { color: #c62828; font-weight: bold; }
 
-    textarea {
-      width: 100%; min-height: 110px; padding: 12px; font-size: 1.1rem;
-      border: 1px solid #ccc; border-radius: 10px; resize: vertical;
+    .talk { display: flex; gap: 10px; }
+    .talk button {
+      flex: 1; min-height: 76px; padding: 8px;
+      font-size: 1.15rem; font-weight: bold;
+      border: 3px solid #1a7f5a; border-radius: 16px; background: #fff; color: #1a7f5a;
+      cursor: pointer; touch-action: manipulation;
     }
-    textarea.arabic { direction: rtl; font-size: 1.4rem; }
-    #translate-btn {
-      width: 100%; margin-top: 12px; padding: 14px; font-size: 1.2rem;
-      border: none; border-radius: 10px; background: #1a7f5a; color: #fff; cursor: pointer;
+    .talk button .flag { display: block; font-size: 1.8rem; }
+    .talk button.recording {
+      background: #c62828; border-color: #c62828; color: #fff; animation: pulse 1.2s infinite;
     }
-    #translate-btn:disabled { background: #8fbfaa; cursor: wait; }
+    .talk button:disabled { opacity: 0.45; cursor: wait; }
+    @keyframes pulse { 50% { opacity: 0.7; } }
 
-    .result {
-      margin-top: 20px; padding: 16px; min-height: 60px;
-      border-radius: 10px; background: #fff; border: 1px solid #ddd;
+    /* Small text fallback: type instead of speaking */
+    .type { display: flex; gap: 8px; margin-top: 10px; }
+    .type button {
+      min-width: 48px; min-height: 44px; font-size: 1.2rem;
+      border: 1px solid #ccc; border-radius: 10px; background: #fff; cursor: pointer;
     }
-    .result:empty { display: none; }
-    .main-text { font-size: 1.4rem; margin: 0; }
-    .main-text.arabic { font-size: 1.9rem; direction: rtl; text-align: right; line-height: 1.6; }
-    .latin { margin: 8px 0 0; color: #555; font-style: italic; font-size: 1.1rem; }
-    .error { color: #b00020; }
-    .loading { color: #666; }
-
-    .speak-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
-    #speak-btn {
-      padding: 8px 16px; font-size: 1.3rem;
-      border: 2px solid #1a7f5a; border-radius: 10px; background: #fff; cursor: pointer;
+    .type input {
+      flex: 1; min-width: 0; min-height: 44px; padding: 8px 10px;
+      font-size: 16px;  /* 16px or more: iPhone doesn't zoom in when you tap the field */
+      border: 1px solid #ccc; border-radius: 10px;
     }
-    #speak-btn:disabled { opacity: 0.5; cursor: wait; }
-    .speak-status { color: #555; }
-    .speak-status.error { color: #b00020; }
   </style>
 </head>
 <body>
-  <h1>Darija ⇄ Deutsch</h1>
+  <header>
+    <h1>Darija ⇄ Deutsch</h1>
+    <label class="autoplay"><input type="checkbox" id="autoplay" checked> Automatisch vorlesen</label>
+  </header>
 
-  <!-- Direction toggle + microphone button -->
+  <!-- The conversation: one bubble per turn, newest at the bottom -->
+  <main id="chat">
+    <p class="hint" id="hint">
+      Drück 🇩🇪 oder 🇲🇦, sprich, und drück nochmal zum Stoppen.<br>
+      Die Übersetzung erscheint hier und wird vorgelesen.<br>
+      <span dir="rtl">ضغط على 🇲🇦 و هضر بالدارجة</span>
+    </p>
+  </main>
+
   <div class="controls">
-    <div class="direction">
-      <button type="button" id="dir-de-ary" class="active">🇩🇪 → 🇲🇦</button>
-      <button type="button" id="dir-ary-de">🇲🇦 → 🇩🇪</button>
+    <p id="status"></p>
+    <!-- Two big push-to-talk buttons: press = start recording, press again = stop -->
+    <div class="talk">
+      <button type="button" id="talk-de"><span class="flag">🇩🇪</span><span class="label">Deutsch sprechen</span></button>
+      <button type="button" id="talk-ary"><span class="flag">🇲🇦</span><span class="label">Darija hdar</span></button>
     </div>
-    <button type="button" id="mic-btn" title="Sprechen">🎤</button>
+    <!-- Fallback: type a sentence. The flag button chooses the language you type in. -->
+    <div class="type">
+      <button type="button" id="type-lang" title="Sprache des getippten Textes">🇩🇪</button>
+      <input type="text" id="type-text" placeholder="…oder hier tippen" enterkeyhint="send" autocomplete="off">
+      <button type="button" id="type-send" title="Übersetzen">➤</button>
+    </div>
   </div>
-
-  <!-- Recording / listening status -->
-  <p id="status" class="status"></p>
-
-  <textarea id="input-text" placeholder="Text auf Deutsch eingeben oder 🎤 drücken…"></textarea>
-  <button type="button" id="translate-btn">Übersetzen</button>
-
-  <!-- The answer (or an error) is shown here -->
-  <div id="result" class="result"></div>
 
   <script>
     // ------------------------------------------------------------------
-    // Settings: the backend addresses and the field names they use.
+    // Settings
     // ------------------------------------------------------------------
     const TRANSLATE_URL = "/api/translate";
     const TRANSCRIBE_URL = "/api/transcribe";
+    const SPEAK_URL = "/api/speak";
     const MAX_RECORDING_SECONDS = 120;  // stop automatically after 2 minutes
     const WAV_SAMPLE_RATE = 16000;      // 16 kHz mono is plenty for speech
+    const OTHER = { de: "ary", ary: "de" };
+    const LABELS = { de: "🇩🇪 Deutsch", ary: "🇲🇦 Darija" };
+    const BUTTON_TEXT = { de: "Deutsch sprechen", ary: "Darija hdar" };
 
-    let source = "de";   // language spoken / typed
-    let target = "ary";  // language you get back
-
-    const input = document.getElementById("input-text");
-    const button = document.getElementById("translate-btn");
-    const micBtn = document.getElementById("mic-btn");
+    const chat = document.getElementById("chat");
+    const hint = document.getElementById("hint");
     const statusEl = document.getElementById("status");
-    const result = document.getElementById("result");
-    const btnDeAry = document.getElementById("dir-de-ary");
-    const btnAryDe = document.getElementById("dir-ary-de");
+    const talkButtons = { de: document.getElementById("talk-de"), ary: document.getElementById("talk-ary") };
+    const autoplayBox = document.getElementById("autoplay");
+    const typeLangBtn = document.getElementById("type-lang");
+    const typeInput = document.getElementById("type-text");
+    const typeSend = document.getElementById("type-send");
 
-    // --- Direction toggle ---
-    function setDirection(newSource, newTarget) {
-      source = newSource;
-      target = newTarget;
-      btnDeAry.classList.toggle("active", source === "de");
-      btnAryDe.classList.toggle("active", source === "ary");
-      input.placeholder = source === "de"
-        ? "Text auf Deutsch eingeben oder 🎤 drücken…"
-        : "Kteb b darija… (اكتب بالدارجة) ولا ضغط 🎤";
-      result.innerHTML = "";
-    }
-    btnDeAry.addEventListener("click", () => setDirection("de", "ary"));
-    btnAryDe.addEventListener("click", () => setDirection("ary", "de"));
+    let busy = false;        // true while a turn is being transcribed/translated
+    let recording = null;    // the running recording, or null
+    let typeLang = "de";     // language of the typed text
 
-    // Text box: right-to-left when it contains Arabic letters
-    function updateInputDirection() {
-      input.classList.toggle("arabic", /[؀-ۿ]/.test(input.value));
-    }
-    input.addEventListener("input", updateInputDirection);
+    // "Automatisch vorlesen" is remembered in this browser (if storage is allowed).
+    try {
+      if (localStorage.getItem("autoplay") === "off") autoplayBox.checked = false;
+    } catch (e) { /* private mode: just use the default */ }
+    autoplayBox.addEventListener("change", () => {
+      try { localStorage.setItem("autoplay", autoplayBox.checked ? "on" : "off"); } catch (e) {}
+    });
 
-    // --- Helpers to show things ---
-    function showMessage(text, cssClass) {
-      result.innerHTML = "";
-      const p = document.createElement("p");
-      p.className = cssClass;
-      p.textContent = text;
-      result.appendChild(p);
-    }
+    // ------------------------------------------------------------------
+    // Small helpers
+    // ------------------------------------------------------------------
+    const hasArabic = (text) => /[؀-ۿ]/.test(text);
 
     function setStatus(text, cssClass = "") {
       statusEl.textContent = text;
-      statusEl.className = "status " + cssClass;
-    }
-
-    function showTranslation(data) {
-      result.innerHTML = "";
-      const main = document.createElement("p");
-      main.className = target === "ary" ? "main-text arabic" : "main-text";
-      main.textContent = data.translated_text ?? "(no translation in the answer)";
-      result.appendChild(main);
-
-      if (data.transliteration) {
-        const latin = document.createElement("p");
-        latin.className = "latin";
-        latin.textContent = data.transliteration;
-        result.appendChild(latin);
-      }
-
-      // 🔊 button: reads the translation aloud (German, or Darija in Arabic script)
-      if (data.translated_text) {
-        const row = document.createElement("div");
-        row.className = "speak-row";
-        const speakBtn = document.createElement("button");
-        speakBtn.type = "button";
-        speakBtn.id = "speak-btn";
-        speakBtn.title = "Vorlesen";
-        speakBtn.textContent = "🔊";
-        const speakStatus = document.createElement("span");
-        speakStatus.className = "speak-status";
-        row.append(speakBtn, speakStatus);
-        result.appendChild(row);
-        const language = target;  // remember it: the direction may change later
-        speakBtn.addEventListener("click", () =>
-          speak(data.translated_text, language, speakBtn, speakStatus));
-      }
-    }
-
-    // ------------------------------------------------------------------
-    // Text-to-speech: ask the backend for a WAV file and play it.
-    // The audio of the last text is kept, so pressing 🔊 again plays at once.
-    // ------------------------------------------------------------------
-    const SPEAK_URL = "/api/speak";
-    const player = new Audio();       // one player for the whole page
-    let lastSpoken = { key: null, url: null };
-
-    async function speak(text, language, speakBtn, speakStatus) {
-      speakStatus.className = "speak-status";
-      const key = language + "|" + text;
-      if (lastSpoken.key === key) {   // same text as before: play again, no new request
-        player.currentTime = 0;
-        player.play();
-        return;
-      }
-      speakBtn.disabled = true;
-      speakStatus.textContent = "⏳ Lade Audio…";
-      try {
-        const response = await fetch(SPEAK_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text, language: language }),
-        });
-        if (!response.ok) {
-          let body = null;
-          try { body = await response.json(); } catch (e) { /* not JSON */ }
-          speakStatus.textContent = errorText(response.status, body);
-          speakStatus.className = "speak-status error";
-          return;
-        }
-        // The answer is a sound file: turn it into a temporary local address and play it
-        const blob = await response.blob();
-        if (lastSpoken.url) URL.revokeObjectURL(lastSpoken.url);  // free the old one
-        lastSpoken = { key: key, url: URL.createObjectURL(blob) };
-        player.src = lastSpoken.url;
-        speakStatus.textContent = "";
-        await player.play();
-      } catch (e) {
-        speakStatus.textContent = e.name === "NotAllowedError"
-          ? "Der Browser hat das Abspielen blockiert – bitte 🔊 nochmal drücken."
-          : "Could not reach the server. Is it running?";
-        speakStatus.className = "speak-status error";
-      } finally {
-        speakBtn.disabled = false;
-      }
+      statusEl.className = cssClass;
     }
 
     // Turn an error answer from the backend into readable text.
     function errorText(status, body) {
       if (body && typeof body.detail === "string") return body.detail;
       if (body && Array.isArray(body.detail)) {
-        return "Invalid request: " + body.detail.map(d => `${d.loc.join(".")}: ${d.msg}`).join("; ");
+        return "Ungültige Anfrage: " + body.detail.map(d => `${d.loc.join(".")}: ${d.msg}`).join("; ");
       }
-      return `Server error (HTTP ${status}). Look at the server terminal for details.`;
+      return `Server-Fehler (HTTP ${status}). Details stehen im Server-Fenster.`;
     }
 
     // Send a request and read the JSON answer. Returns {ok, status, body}.
@@ -240,65 +194,274 @@
       return { ok: response.ok, status: response.status, body };
     }
 
-    // --- Translation (as before) ---
-    async function translate() {
-      const text = input.value;
-      button.disabled = true;
-      showMessage("Übersetze…", "loading");
+    function scrollToEnd(element) {
+      element.scrollIntoView({ behavior: "smooth", block: "end" });
+    }
+
+    function setBusy(value) {
+      busy = value;
+      for (const lang of ["de", "ary"]) {
+        // While recording, only the recording button stays usable (to stop it)
+        talkButtons[lang].disabled = value || (recording !== null && recording.lang !== lang);
+      }
+      typeSend.disabled = value || recording !== null;
+    }
+
+    // ------------------------------------------------------------------
+    // Conversation bubbles
+    // ------------------------------------------------------------------
+    // A red bubble inside the conversation (no pop-ups).
+    function addErrorBubble(message) {
+      hint.remove();
+      const div = document.createElement("div");
+      div.className = "turn error";
+      div.textContent = "⚠️ " + message;
+      chat.appendChild(div);
+      scrollToEnd(div);
+    }
+
+    // Create a bubble for a new turn. Returns an object to fill it step by step.
+    function addTurn(sourceLang) {
+      hint.remove();
+      const div = document.createElement("div");
+      div.className = "turn from-" + sourceLang;
+      div.innerHTML = `
+        <div class="who"></div>
+        <div class="original"></div>
+        <div class="translation"></div>
+        <div class="latin"></div>
+        <div class="turn-actions">
+          <button type="button" class="replay" title="Vorlesen" hidden>🔊</button>
+          <span class="turn-status"></span>
+        </div>`;
+      div.querySelector(".who").textContent = LABELS[sourceLang] + " → " + LABELS[OTHER[sourceLang]];
+      chat.appendChild(div);
+      scrollToEnd(div);
+
+      const turn = {
+        div,
+        source: sourceLang,
+        target: OTHER[sourceLang],
+        text: "",          // the translation (what is read aloud)
+        audioUrl: null,    // the audio, once loaded (replay without a new request)
+        el: {
+          original: div.querySelector(".original"),
+          translation: div.querySelector(".translation"),
+          latin: div.querySelector(".latin"),
+          replay: div.querySelector(".replay"),
+          status: div.querySelector(".turn-status"),
+        },
+      };
+      turn.el.replay.addEventListener("click", () => {
+        unlockAudio();          // inside the tap: allowed to play on iPhone
+        playTurn(turn);
+      });
+      turn.el.status.addEventListener("click", () => {
+        if (turn.el.status.classList.contains("tap")) { unlockAudio(); playTurn(turn); }
+      });
+      return turn;
+    }
+
+    function setTurnStatus(turn, text, cssClass = "") {
+      turn.el.status.textContent = text;
+      turn.el.status.className = "turn-status " + cssClass;
+    }
+
+    function showOriginal(turn, text) {
+      turn.el.original.textContent = text;
+      turn.el.original.classList.toggle("arabic", hasArabic(text));
+    }
+
+    function showTranslation(turn, data) {
+      turn.text = data.translated_text || "";
+      turn.el.translation.textContent = turn.text || "(keine Übersetzung in der Antwort)";
+      turn.el.translation.classList.toggle("arabic", hasArabic(turn.text));
+      // Darija: Latin spelling (Arabizi) below the Arabic script
+      turn.el.latin.textContent = turn.target === "ary" ? (data.transliteration || "") : "";
+      turn.el.replay.hidden = !turn.text;
+      scrollToEnd(turn.div);
+    }
+
+    // ------------------------------------------------------------------
+    // Audio playback (text-to-speech)
+    //
+    // iPhone rule: sound may only start because of a tap. Our audio arrives
+    // seconds later (after the network), so inside every tap we first play a
+    // tiny silent sound on the same player. That "unlocks" the player, and
+    // later play() calls on it are allowed.
+    // ------------------------------------------------------------------
+    const player = new Audio();
+    let silentUrl = null;
+
+    function unlockAudio() {
       try {
-        const r = await callBackend(TRANSLATE_URL, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: text, source: source, target: target }),
-        });
-        if (r.ok) showTranslation(r.body || {});
-        else showMessage(errorText(r.status, r.body), "error");
+        if (!silentUrl) silentUrl = URL.createObjectURL(encodeWav([new Float32Array(1600)], 16000, 16000));
+        if (!player.paused) return;   // something is playing: already unlocked
+        player.src = silentUrl;
+        const p = player.play();
+        if (p) p.catch(() => { /* blocked: playTurn shows the "tap" message */ });
+      } catch (e) { /* old browser: nothing to unlock */ }
+    }
+
+    async function playTurn(turn) {
+      if (!turn.text) return;
+      try {
+        if (!turn.audioUrl) {
+          turn.el.replay.disabled = true;
+          setTurnStatus(turn, "⏳ Lade Audio…");
+          const response = await fetch(SPEAK_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ text: turn.text, language: turn.target }),
+          });
+          if (!response.ok) {
+            let body = null;
+            try { body = await response.json(); } catch (e) { /* not JSON */ }
+            setTurnStatus(turn, errorText(response.status, body), "error");
+            return;
+          }
+          // The answer is a sound file: keep it under a temporary local address
+          turn.audioUrl = URL.createObjectURL(await response.blob());
+        }
+        setTurnStatus(turn, "");
+        player.src = turn.audioUrl;
+        await player.play();
       } catch (e) {
-        showMessage("Could not reach the server. Is it running?", "error");
+        if (e.name === "NotAllowedError") {
+          setTurnStatus(turn, "🔊 tippen zum Abspielen", "tap");   // the browser blocked auto-play
+        } else {
+          setTurnStatus(turn, "Audio konnte nicht geladen werden. Läuft der Server?", "error");
+        }
       } finally {
-        button.disabled = false;
+        turn.el.replay.disabled = false;
       }
     }
 
-    button.addEventListener("click", translate);
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && e.ctrlKey) translate();
+    // ------------------------------------------------------------------
+    // One turn: (audio ->) text -> translation -> bubble (-> read aloud)
+    // ------------------------------------------------------------------
+    async function translateTurn(turn, text) {
+      showOriginal(turn, text);
+      setTurnStatus(turn, "Übersetze…");
+      const r = await callBackend(TRANSLATE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: text, source: turn.source, target: turn.target }),
+      });
+      if (!r.ok) {
+        turn.div.remove();
+        addErrorBubble(errorText(r.status, r.body));
+        return;
+      }
+      setTurnStatus(turn, "");
+      showTranslation(turn, r.body || {});
+      if (autoplayBox.checked && turn.text) await playTurn(turn);
+    }
+
+    async function transcribeAndTranslate(lang, wavBlob) {
+      setBusy(true);
+      const turn = addTurn(lang);
+      setTurnStatus(turn, "👂 Höre zu…");
+      try {
+        const form = new FormData();
+        form.append("audio", wavBlob, "recording.wav");
+        form.append("language", lang);
+        const r = await callBackend(TRANSCRIBE_URL, { method: "POST", body: form });
+        if (!r.ok) {
+          turn.div.remove();
+          addErrorBubble(errorText(r.status, r.body));
+          return;
+        }
+        const text = ((r.body && r.body.text) || "").trim();
+        if (!text) {
+          turn.div.remove();
+          addErrorBubble(lang === "de" ? "Nichts verstanden. Bitte nochmal sprechen." : "Ma fhemtch. 3awd hdar 3afak.");
+          return;
+        }
+        await translateTurn(turn, text);
+      } catch (e) {
+        turn.div.remove();
+        addErrorBubble("Server nicht erreichbar. Läuft er noch?");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function sendTyped() {
+      const text = typeInput.value.trim();
+      if (!text || busy || recording) return;
+      unlockAudio();   // inside the tap/Enter: lets the auto-play work on iPhone
+      typeInput.value = "";
+      setBusy(true);
+      const turn = addTurn(typeLang);
+      try {
+        await translateTurn(turn, text);
+      } catch (e) {
+        turn.div.remove();
+        addErrorBubble("Server nicht erreichbar. Läuft er noch?");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    typeSend.addEventListener("click", sendTyped);
+    typeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendTyped(); });
+    typeLangBtn.addEventListener("click", () => {
+      typeLang = OTHER[typeLang];
+      typeLangBtn.textContent = typeLang === "de" ? "🇩🇪" : "🇲🇦";
+      typeInput.placeholder = typeLang === "de" ? "…oder hier tippen" : "…ola kteb hna";
+      typeInput.dir = typeLang === "ary" ? "auto" : "ltr";
     });
 
     // ------------------------------------------------------------------
-    // Microphone: record WAV in the browser.
+    // Push-to-talk: press = start recording, press again = stop.
     //
-    // Why WAV and not the browser's MediaRecorder: Chrome records webm, but
-    // Safari/iPhone records mp4, which Gemini does not accept. So we collect
-    // the raw sound samples ourselves (Web Audio API) and pack them into a WAV
-    // file, which every browser can do and Gemini accepts. No extra software.
+    // We record WAV ourselves with the Web Audio API (Safari's own recorder
+    // makes mp4, which Gemini does not accept). The AudioContext is created
+    // right inside the tap, before any waiting, because iPhone only allows
+    // starting audio things directly from a tap.
     // ------------------------------------------------------------------
-    let recording = null;  // { stream, context, processor, chunks, inputRate, timer, startedAt }
+    for (const lang of ["de", "ary"]) {
+      talkButtons[lang].addEventListener("click", () => {
+        unlockAudio();
+        if (recording && recording.lang === lang) stopRecording();
+        else if (!recording && !busy) startRecording(lang);
+      });
+    }
 
-    async function startRecording() {
+    async function startRecording(lang) {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        showMessage("Das Mikrofon geht nur über http://localhost oder https:// (nicht über eine normale http-Adresse).", "error");
+        addErrorBubble("Das Mikrofon geht nur über http://localhost oder https:// (nicht über eine normale http-Adresse).");
         return;
       }
+      // Created inside the tap (iPhone), before "await"
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      const context = new AudioCtx();
+      context.resume();
+
+      recording = { lang, context, starting: true };
+      setBusy(false);  // updates which buttons are usable
       let stream;
       try {
-        // Asks the browser for microphone permission (a popup the first time)
+        // Asks for microphone permission (a popup the first time)
         stream = await navigator.mediaDevices.getUserMedia({
           audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
         });
       } catch (e) {
+        context.close();
+        recording = null;
+        setBusy(false);
         if (e.name === "NotAllowedError" || e.name === "SecurityError") {
-          showMessage("Mikrofon-Zugriff verweigert. Erlaube das Mikrofon in den Browser-Einstellungen (Schloss-Symbol neben der Adresse) und lade die Seite neu.", "error");
+          addErrorBubble("Mikrofon-Zugriff verweigert. Erlaube das Mikrofon in den Browser-Einstellungen und lade die Seite neu.");
         } else if (e.name === "NotFoundError") {
-          showMessage("Kein Mikrofon gefunden.", "error");
+          addErrorBubble("Kein Mikrofon gefunden.");
         } else {
-          showMessage("Mikrofon konnte nicht gestartet werden: " + e.message, "error");
+          addErrorBubble("Mikrofon konnte nicht gestartet werden: " + e.message);
         }
         return;
       }
+      if (!recording) { stream.getTracks().forEach(t => t.stop()); context.close(); return; }
 
-      const AudioCtx = window.AudioContext || window.webkitAudioContext;
-      const context = new AudioCtx();
       const mic = context.createMediaStreamSource(stream);
       // Gets small blocks of sound samples while recording.
       const processor = context.createScriptProcessor(4096, 1, 1);
@@ -307,71 +470,37 @@
       mic.connect(processor);
       processor.connect(context.destination);
 
-      recording = { stream, context, processor, chunks, inputRate: context.sampleRate, startedAt: Date.now() };
-      recording.timer = setInterval(() => {
+      Object.assign(recording, { stream, processor, chunks, inputRate: context.sampleRate, startedAt: Date.now(), starting: false });
+      const button = talkButtons[lang];
+      button.classList.add("recording");
+      button.querySelector(".flag").textContent = "⏹";
+      button.querySelector(".label").textContent = "Stopp";
+      const showTime = () => {
         const seconds = Math.floor((Date.now() - recording.startedAt) / 1000);
-        setStatus(`🔴 Aufnahme läuft… ${seconds} s (nochmal drücken zum Stoppen)`, "recording");
+        setStatus(`🔴 ${LABELS[lang]}: Aufnahme läuft… ${seconds} s`, "recording");
         if (seconds >= MAX_RECORDING_SECONDS) stopRecording();
-      }, 250);
-
-      micBtn.classList.add("recording");
-      micBtn.textContent = "⏹";
-      setStatus("🔴 Aufnahme läuft… 0 s (nochmal drücken zum Stoppen)", "recording");
-      result.innerHTML = "";
+      };
+      showTime();
+      recording.timer = setInterval(showTime, 250);
     }
 
     async function stopRecording() {
       const rec = recording;
+      if (!rec || rec.starting) return;   // still waiting for the permission popup
       recording = null;
       clearInterval(rec.timer);
       rec.processor.disconnect();
       rec.stream.getTracks().forEach(t => t.stop());  // turns the microphone off
       await rec.context.close();
 
-      micBtn.classList.remove("recording");
-      micBtn.textContent = "🎤";
+      const button = talkButtons[rec.lang];
+      button.classList.remove("recording");
+      button.querySelector(".flag").textContent = rec.lang === "de" ? "🇩🇪" : "🇲🇦";
+      button.querySelector(".label").textContent = BUTTON_TEXT[rec.lang];
+      setStatus("");
 
       const wav = encodeWav(rec.chunks, rec.inputRate, WAV_SAMPLE_RATE);
-      await transcribeAndTranslate(wav);
-    }
-
-    micBtn.addEventListener("click", () => {
-      if (recording) stopRecording();
-      else startRecording();
-    });
-
-    // Send the recording to the backend, put the transcript in the text box,
-    // then translate it automatically.
-    async function transcribeAndTranslate(wavBlob) {
-      micBtn.disabled = true;
-      button.disabled = true;
-      setStatus("👂 Höre zu…");
-      try {
-        const form = new FormData();
-        form.append("audio", wavBlob, "recording.wav");
-        form.append("language", source);
-        const r = await callBackend(TRANSCRIBE_URL, { method: "POST", body: form });
-        if (!r.ok) {
-          showMessage(errorText(r.status, r.body), "error");
-          return;
-        }
-        const text = (r.body && r.body.text || "").trim();
-        if (!text) {
-          showMessage("Nichts verstanden. Bitte nochmal sprechen.", "error");
-          return;
-        }
-        input.value = text;          // you can correct it and press "Übersetzen" again
-        updateInputDirection();
-        setStatus("");
-        button.disabled = false;
-        await translate();
-      } catch (e) {
-        showMessage("Could not reach the server. Is it running?", "error");
-      } finally {
-        setStatus("");
-        micBtn.disabled = false;
-        button.disabled = false;
-      }
+      await transcribeAndTranslate(rec.lang, wav);
     }
 
     // Pack the recorded samples into a WAV file (16-bit, mono, outRate Hz).
