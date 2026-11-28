@@ -1,12 +1,14 @@
 """Google Gemini provider (google-genai SDK, Interactions API).
 
 One file per provider: it holds every service Gemini does for us
-(GeminiTranslator, GeminiTranscriber) plus the parts they share
+(GeminiTranslator, GeminiTranscriber, GeminiSynthesizer) plus the parts they share
 (error sorting, short retries, timeouts).
 """
 
 import base64
+import io
 import time
+import wave
 
 from pydantic import ValidationError
 from google import genai
@@ -23,7 +25,7 @@ from google.genai._interactions import (
 from google.genai._interactions import APIError as GeminiAPIError
 
 from backend.config import Config
-from backend.models import TranscriptionResult, TranslateRequest, TranslationResult
+from backend.models import SpeechResult, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
     ERROR_AUTH,
     ERROR_BAD_ANSWER,
@@ -33,6 +35,8 @@ from backend.providers.base import (
     ERROR_RATE_LIMITED,
     ERROR_TIMEOUT,
     ProviderError,
+    SynthesisError,
+    Synthesizer,
     Transcriber,
     TranscriptionError,
     TranslationError,
@@ -107,15 +111,21 @@ MIN_SECONDS_FOR_A_TRY = 3
 
 
 def call_gemini(
-    client, api_key: str, error_class: type[ProviderError], timeout: float, **request
+    client,
+    api_key: str,
+    error_class: type[ProviderError],
+    timeout: float,
+    total_seconds: float | None = None,
+    **request,
 ):
     """Call client.interactions.create(**request), retrying a few times on overload.
 
-    Returns the interaction. On failure it raises error_class (TranslationError or
-    TranscriptionError) with the kind and a description that says how many tries were made.
-    Also used by the Gemini transcriber.
+    Returns the interaction. On failure it raises error_class (TranslationError,
+    TranscriptionError or SynthesisError) with the kind and a description that says
+    how many tries were made. total_seconds overrides GEMINI_TOTAL_SECONDS (TTS is
+    slower than translating, so it gets more time).
     """
-    deadline = time.monotonic() + GEMINI_TOTAL_SECONDS
+    deadline = time.monotonic() + (total_seconds or GEMINI_TOTAL_SECONDS)
     max_tries = len(RETRY_PAUSES_SECONDS) + 1
 
     for try_number in range(1, max_tries + 1):
@@ -257,3 +267,95 @@ class GeminiTranscriber(Transcriber):
                 f"unexpected answer shape: {e.error_count()} validation error(s)",
                 kind=ERROR_BAD_ANSWER,
             ) from e
+
+
+# --- Text-to-speech ----------------------------------------------------------------
+# Max seconds for one TTS try, and for all tries together. Reading aloud is slower
+# than translating: a short sentence takes ~3-5 s, a paragraph longer (see the report).
+GEMINI_TTS_TIMEOUT_SECONDS = 30
+GEMINI_TTS_TOTAL_SECONDS = 40
+
+
+class GeminiSynthesizer(Synthesizer):
+    """The Gemini text-to-speech provider (TTS models such as gemini-3.8-flash-tts)."""
+
+    def __init__(self, config: Config):
+        self.api_key = config.gemini_api_key
+        self.model = config.gemini_tts_model
+        self.voice = config.gemini_tts_voice
+        self.style_files = config.tts_style_files
+        self.client = genai.Client(
+            api_key=self.api_key,
+            http_options=types.HttpOptions(
+                # The TTS models only exist in the "v1beta" version of the API
+                # (with the default version Google answers 404 "model not found").
+                api_version="v1beta",
+                retry_options=types.HttpRetryOptions(attempts=GEMINI_ATTEMPTS),
+            ),
+        )
+
+    def synthesize(self, text: str, language: str) -> SpeechResult:
+        """Send the text to a Gemini TTS model and return the spoken audio (WAV)."""
+        # Read the style on every call, so it can be tuned without restarting the server.
+        style = self.style_files[language].read_text(encoding="utf-8").strip()
+
+        interaction = call_gemini(
+            self.client,
+            self.api_key,
+            SynthesisError,
+            timeout=GEMINI_TTS_TIMEOUT_SECONDS,
+            total_seconds=GEMINI_TTS_TOTAL_SECONDS,
+            model=self.model,
+            input=[
+                {
+                    "type": "user_input",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": text,  # read exactly this, word for word
+                            # "how to speak" goes into a separate note, not into the text
+                            "annotations": [{"type": "speech_metadata", "style": style}],
+                        }
+                    ],
+                }
+            ],
+            # Audio in the model's default format: the 3.8 models send a complete WAV
+            # file, older ones (3.1) send raw PCM ("audio/l16"), which we wrap below.
+            response_format={"type": "audio"},
+            generation_config={"speech_config": [{"voice": self.voice}]},
+        )
+
+        audio_block = interaction.output_audio  # the last audio part of the answer
+        if audio_block is None or not audio_block.data:
+            raise SynthesisError("answer contained no audio", kind=ERROR_BAD_ANSWER)
+        audio = base64.b64decode(audio_block.data)  # base64 text -> real bytes
+        mime_type = (audio_block.mime_type or "").lower()
+
+        if audio[:4] == b"RIFF":  # every WAV file starts with these 4 letters
+            return SpeechResult(audio=audio, mime_type="audio/wav")
+        if mime_type.startswith("audio/l16"):  # raw PCM: add a WAV header
+            return SpeechResult(audio=pcm_to_wav(audio, mime_type), mime_type="audio/wav")
+        raise SynthesisError(f"unexpected audio format: {mime_type or 'unknown'}", kind=ERROR_BAD_ANSWER)
+
+
+def pcm_to_wav(pcm: bytes, mime_type: str = "audio/l16") -> bytes:
+    """Wrap raw 16-bit PCM samples in a WAV header, so a browser can play them.
+
+    PCM = just the numbers of the sound wave, nothing else. A WAV file is the same
+    numbers plus a 44-byte header that says how to read them: samples per second
+    (sample rate), number of channels, and bits per sample.
+    The mime type tells us the values, e.g. "audio/l16; rate=24000; channels=1".
+    """
+    settings = dict(
+        part.strip().split("=", 1) for part in mime_type.split(";")[1:] if "=" in part
+    )
+    rate = int(settings.get("rate", 24000))  # Gemini TTS default: 24 kHz
+    channels = int(settings.get("channels", 1))  # mono
+
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as wav_file:  # Python's built-in WAV writer
+        wav_file.setnchannels(channels)
+        wav_file.setsampwidth(2)  # 16 bit = 2 bytes per sample
+        wav_file.setframerate(rate)
+        wav_file.writeframes(pcm)
+    return buffer.getvalue()

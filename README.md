@@ -97,12 +97,19 @@ text box (you can correct it), and it is translated automatically. The direction
 buttons tell the app which language you speak. The microphone only works on
 `http://localhost` or `https://` addresses.
 
+**Listen to the translation:** press 🔊 under the result. The first time takes a
+few seconds ("⏳ Lade Audio…"); pressing it again replays at once. The model and
+voice are set in `.env` (`GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`), so you can try
+another one without changing code (restart the server after changing `.env`).
+
 The instructions sent to Gemini are in `backend/resources/gemini_prompt.txt`
-(translation) and `backend/resources/gemini_transcribe_prompt.txt` (speech-to-text).
-You can edit them without restarting the server.
+(translation), `backend/resources/gemini_transcribe_prompt.txt` (speech-to-text)
+and `backend/resources/gemini_tts_style_de.txt` / `gemini_tts_style_ary.txt`
+(how to speak, per language). You can edit them without restarting the server.
 
 The server window shows how long each Gemini call took, e.g.
-`INFO: transcribe: 3.1 s (ok, 224 KB audio)` and `INFO: translate: 2.4 s (ok)`.
+`INFO: transcribe: 3.1 s (ok, 224 KB audio)`, `INFO: translate: 2.4 s (ok)` and
+`INFO: speak: 4.0 s (ok, 180 KB audio)`.
 
 ## Run the tests
 
@@ -110,7 +117,7 @@ The server window shows how long each Gemini call took, e.g.
 python -m pytest
 ```
 
-The tests use a fake translator and a fake transcriber, so they don't call Gemini
+The tests use a fake translator, transcriber and synthesizer, so they don't call Gemini
 and don't need a key.
 
 ## Project layout

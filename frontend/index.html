@@ -56,6 +56,15 @@
     .latin { margin: 8px 0 0; color: #555; font-style: italic; font-size: 1.1rem; }
     .error { color: #b00020; }
     .loading { color: #666; }
+
+    .speak-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    #speak-btn {
+      padding: 8px 16px; font-size: 1.3rem;
+      border: 2px solid #1a7f5a; border-radius: 10px; background: #fff; cursor: pointer;
+    }
+    #speak-btn:disabled { opacity: 0.5; cursor: wait; }
+    .speak-status { color: #555; }
+    .speak-status.error { color: #b00020; }
   </style>
 </head>
 <body>
@@ -145,6 +154,72 @@
         latin.className = "latin";
         latin.textContent = data.transliteration;
         result.appendChild(latin);
+      }
+
+      // 🔊 button: reads the translation aloud (German, or Darija in Arabic script)
+      if (data.translated_text) {
+        const row = document.createElement("div");
+        row.className = "speak-row";
+        const speakBtn = document.createElement("button");
+        speakBtn.type = "button";
+        speakBtn.id = "speak-btn";
+        speakBtn.title = "Vorlesen";
+        speakBtn.textContent = "🔊";
+        const speakStatus = document.createElement("span");
+        speakStatus.className = "speak-status";
+        row.append(speakBtn, speakStatus);
+        result.appendChild(row);
+        const language = target;  // remember it: the direction may change later
+        speakBtn.addEventListener("click", () =>
+          speak(data.translated_text, language, speakBtn, speakStatus));
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Text-to-speech: ask the backend for a WAV file and play it.
+    // The audio of the last text is kept, so pressing 🔊 again plays at once.
+    // ------------------------------------------------------------------
+    const SPEAK_URL = "/api/speak";
+    const player = new Audio();       // one player for the whole page
+    let lastSpoken = { key: null, url: null };
+
+    async function speak(text, language, speakBtn, speakStatus) {
+      speakStatus.className = "speak-status";
+      const key = language + "|" + text;
+      if (lastSpoken.key === key) {   // same text as before: play again, no new request
+        player.currentTime = 0;
+        player.play();
+        return;
+      }
+      speakBtn.disabled = true;
+      speakStatus.textContent = "⏳ Lade Audio…";
+      try {
+        const response = await fetch(SPEAK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: text, language: language }),
+        });
+        if (!response.ok) {
+          let body = null;
+          try { body = await response.json(); } catch (e) { /* not JSON */ }
+          speakStatus.textContent = errorText(response.status, body);
+          speakStatus.className = "speak-status error";
+          return;
+        }
+        // The answer is a sound file: turn it into a temporary local address and play it
+        const blob = await response.blob();
+        if (lastSpoken.url) URL.revokeObjectURL(lastSpoken.url);  // free the old one
+        lastSpoken = { key: key, url: URL.createObjectURL(blob) };
+        player.src = lastSpoken.url;
+        speakStatus.textContent = "";
+        await player.play();
+      } catch (e) {
+        speakStatus.textContent = e.name === "NotAllowedError"
+          ? "Der Browser hat das Abspielen blockiert – bitte 🔊 nochmal drücken."
+          : "Could not reach the server. Is it running?";
+        speakStatus.className = "speak-status error";
+      } finally {
+        speakBtn.disabled = false;
       }
     }
 
