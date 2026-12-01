@@ -3,8 +3,10 @@
 A personal web app that translates between German and Moroccan Darija,
 so family members who speak different languages can talk to each other.
 
-Right now it translates between German and Darija with Google Gemini, from typed
-text or from speech (microphone). Reading the translation aloud comes in a later step.
+You speak German or Darija into the microphone (or type), and the app writes down
+what was said, translates it into the other language and reads the translation aloud.
+Speech-to-text, translation and text-to-speech all use Google Gemini.
+Darija is shown in Arabic script and in Latin letters (Arabizi).
 
 ## What you need
 
@@ -16,10 +18,11 @@ All commands below are for **PowerShell** on Windows.
 
 ## First-time setup (do this once)
 
-1. Open PowerShell and go to the project folder:
+1. Open PowerShell, download the project and go into its folder:
 
    ```powershell
-   cd C:\Users\zakar\Documents\Projects\llm_projects\Darija_translator
+   git clone https://github.com/back2zack/darija-translator.git
+   cd darija-translator
    ```
 
 2. Create a virtual environment (a private Python install just for this project,
@@ -67,8 +70,9 @@ All commands below are for **PowerShell** on Windows.
 
 ## Run the app (every time)
 
+In PowerShell, inside the project folder:
+
 ```powershell
-cd C:\Users\zakar\Documents\Projects\llm_projects\Darija_translator
 .\.venv\Scripts\Activate.ps1
 python -m uvicorn backend.main:app --reload
 ```
@@ -175,14 +179,12 @@ backend/
   models.py        the request / result data shapes
   providers/       one module per AI provider, holding all its services
                    (base.py = the interfaces, gemini_provider.py = Gemini
-                    translation + speech-to-text)
+                    translation + speech-to-text + text-to-speech,
+                    cache.py = keeps read-aloud audio in memory)
   resources/       the prompts (instructions) for Gemini
 frontend/
   index.html       the web page
 tests/             automatic tests (python -m pytest)
-docs/
-  PLAN.md          build steps and status
-  reports/         one report per work session
 requirements.txt   Python libraries to install
 .env.example       list of secret settings needed (no real values)
 .env               your real secrets (never committed)

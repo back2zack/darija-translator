@@ -203,7 +203,6 @@ def translate(
 # ---------------------------------------------------------------------------
 
 
-# ---------------> why this inside the get_transcriber() function? B
 @lru_cache
 def build_transcriber() -> Transcriber:
     """Build the speech-to-text provider chosen in .env (TRANSCRIBER_PROVIDER), once."""
