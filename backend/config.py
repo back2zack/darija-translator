@@ -44,6 +44,8 @@ class Config:
         # Access (see backend/access.py). Empty password = no password (local use).
         self.family_password = os.environ.get("FAMILY_PASSWORD", "")
         self.daily_request_limit = int(os.environ.get("DAILY_REQUEST_LIMIT") or 300)
+        # Extra limit for text-to-speech only (the most expensive call).
+        self.daily_speak_limit = int(os.environ.get("DAILY_SPEAK_LIMIT") or 100)
 
         # Text-to-speech settings. Model and voice are settings, so trying another
         # one means changing .env only (see the sample comparison in the report).

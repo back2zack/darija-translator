@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import access, main
-from backend.models import TranslationResult
-from backend.providers.base import Translator
+from backend.models import SpeechResult, TranslationResult
+from backend.providers.base import Synthesizer, Translator
 
 client = TestClient(main.app)
 
@@ -20,20 +20,30 @@ class FakeTranslator(Translator):
         return TranslationResult(translated_text="سلام", transliteration="salam")
 
 
-class FakeConfig:
-    """Only the two settings access.py reads."""
+class FakeSynthesizer(Synthesizer):
+    def synthesize(self, text, language):
+        return SpeechResult(audio=b"RIFF fake wav", mime_type="audio/wav")
 
-    def __init__(self, family_password="", daily_request_limit=300):
+
+class FakeConfig:
+    """Only the settings access.py reads."""
+
+    def __init__(self, family_password="", daily_request_limit=300, daily_speak_limit=100):
         self.family_password = family_password
         self.daily_request_limit = daily_request_limit
+        self.daily_speak_limit = daily_speak_limit
 
 
-def use_settings(password="", limit=300):
-    """Make the app use these settings and a fresh daily counter."""
+def use_settings(password="", limit=300, speak_limit=100):
+    """Make the app use these settings, fresh daily counters and fake providers."""
     counter = access.DailyCounter(limit)
-    main.app.dependency_overrides[access.get_config] = lambda: FakeConfig(password, limit)
+    speak_counter = access.DailyCounter(speak_limit)
+    main.app.dependency_overrides[access.get_config] = lambda: FakeConfig(password, limit, speak_limit)
     main.app.dependency_overrides[access.get_daily_counter] = lambda: counter
+    main.app.dependency_overrides[access.get_speak_counter] = lambda: speak_counter
     main.app.dependency_overrides[main.get_translator] = lambda: FakeTranslator()
+    main.app.dependency_overrides[main.get_synthesizer] = lambda: FakeSynthesizer()
+    return counter, speak_counter
 
 
 @pytest.fixture(autouse=True)
@@ -129,3 +139,42 @@ def test_counter_starts_again_on_a_new_day():
     assert counter.allow() is False
     counter.day = None  # pretend the date changed
     assert counter.allow() is True
+
+
+# --- Daily speak limit (text-to-speech only) ------------------------------------
+
+SPEAK = {"text": "Hallo", "language": "de"}
+
+
+def test_speak_limit_stops_speaking_but_not_translating():
+    use_settings(limit=300, speak_limit=2)
+    assert client.post("/api/speak", json=SPEAK).status_code == 200
+    assert client.post("/api/speak", json=SPEAK).status_code == 200
+    response = client.post("/api/speak", json=SPEAK)
+    assert response.status_code == 429
+    assert "Vorlese-Limit" in response.json()["detail"]
+    # Translating still works.
+    assert client.post("/api/translate", json=GOOD).status_code == 200
+
+
+def test_speak_counts_towards_the_shared_limit_too():
+    counter, speak_counter = use_settings(limit=300, speak_limit=100)
+    client.post("/api/speak", json=SPEAK)
+    client.post("/api/translate", json=GOOD)
+    assert speak_counter.count == 1  # only the speak call
+    assert counter.count == 2  # both calls
+
+
+def test_refused_speak_does_not_use_the_shared_limit():
+    counter, _ = use_settings(limit=300, speak_limit=1)
+    client.post("/api/speak", json=SPEAK)  # ok
+    client.post("/api/speak", json=SPEAK)  # refused by the speak limit
+    assert counter.count == 1
+
+
+def test_shared_limit_also_stops_speaking():
+    use_settings(limit=1, speak_limit=100)
+    assert client.post("/api/translate", json=GOOD).status_code == 200
+    response = client.post("/api/speak", json=SPEAK)
+    assert response.status_code == 429
+    assert "Tageslimit" in response.json()["detail"]

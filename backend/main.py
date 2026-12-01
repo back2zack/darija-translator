@@ -12,7 +12,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from backend.access import count_daily_request, require_family_password
+from backend.access import count_daily_request, count_daily_speak, require_family_password
 from backend.config import Config
 from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
@@ -101,6 +101,13 @@ app = FastAPI(title="Darija ⇄ Deutsch Translator")
 # /health has neither, because the host (Render) calls it to see if the app is alive.
 PAGE_CHECKS = [Depends(require_family_password)]
 API_CHECKS = [Depends(require_family_password), Depends(count_daily_request)]
+# Text-to-speech is the most expensive call: it also has its own, smaller daily limit.
+# The speak limit is checked first, so a refused speak call doesn't use the shared limit.
+SPEAK_CHECKS = [
+    Depends(require_family_password),
+    Depends(count_daily_speak),
+    Depends(count_daily_request),
+]
 
 
 @app.get("/health")
@@ -294,7 +301,7 @@ def get_synthesizer() -> Synthesizer:
     return build_synthesizer()
 
 
-@app.post("/api/speak", dependencies=API_CHECKS)
+@app.post("/api/speak", dependencies=SPEAK_CHECKS)
 def speak(
     request: SpeakRequest,
     synthesizer: Synthesizer = Depends(get_synthesizer),

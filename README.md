@@ -133,6 +133,9 @@ request uses your Gemini key:
 - `DAILY_REQUEST_LIMIT`: at most this many `/api/...` calls per day for everyone together
   (default 300). Above it the page says "Tageslimit erreicht". The count starts again at
   midnight (UTC) and after each restart.
+- `DAILY_SPEAK_LIMIT`: an extra, smaller limit for text-to-speech only (default 100),
+  because the voice is the most expensive call. When it's reached, translating still
+  works, only without sound. A speak call counts towards both limits.
 - `/health` is never protected: Render uses it to check that the app is alive.
 
 To try the password locally, put `FAMILY_PASSWORD=test` in `.env` and restart the server.

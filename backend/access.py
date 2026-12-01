@@ -9,6 +9,8 @@ finds it could use our Gemini key (and our quota or money).
 - Daily limit: at most DAILY_REQUEST_LIMIT calls to /api/... per day, for everyone
   together, so a leaked password can't cost much. The count lives in memory: it
   starts at 0 again at midnight (UTC) and whenever the server restarts.
+- Daily speak limit: text-to-speech is the most expensive call, so /api/speak also
+  has its own, smaller limit (DAILY_SPEAK_LIMIT). A speak call counts towards both.
 """
 
 import logging
@@ -98,6 +100,22 @@ class DailyCounter:
 def get_daily_counter() -> DailyCounter:
     """One counter for the whole app (tests replace it with a fresh one)."""
     return DailyCounter(get_config().daily_request_limit)
+
+
+@lru_cache
+def get_speak_counter() -> DailyCounter:
+    """The extra counter for text-to-speech only (tests replace it with a fresh one)."""
+    return DailyCounter(get_config().daily_speak_limit)
+
+
+def count_daily_speak(counter: DailyCounter = Depends(get_speak_counter)) -> None:
+    """Stop a text-to-speech request with 429 when today's speak limit is reached."""
+    if not counter.allow():
+        log.info("daily speak limit reached (%d today)", counter.limit)
+        raise HTTPException(
+            status_code=429,
+            detail="Vorlese-Limit für heute erreicht – übersetzen geht weiter, nur ohne Ton. Morgen geht es wieder.",
+        )
 
 
 def count_daily_request(counter: DailyCounter = Depends(get_daily_counter)) -> None:
