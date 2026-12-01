@@ -19,7 +19,7 @@ class Config:
     def __init__(self):
         self.translator_provider = os.environ.get("TRANSLATOR_PROVIDER", "gemini")
         self.gemini_api_key = os.environ.get("GEMINI_API_KEY", "")
-        # pined this by default to the gemini 3,5-flash-lite
+        # Default model: gemini-3.5-flash-lite (fast and cheap)
         # ("or" also uses the default when .env has an empty "GEMINI_MODEL=" line)
         self.gemini_model = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash-lite"
         PROMPTS_DIR = Path(os.path.join(BACKEND_DIR, "resources", "gemini_prompt.txt"))
