@@ -119,6 +119,40 @@ The server window shows how long each Gemini call took, e.g.
 `INFO: transcribe: 3.1 s (ok, 224 KB audio)`, `INFO: translate: 2.4 s (ok)` and
 `INFO: speak: 4.0 s (ok, 180 KB audio)`.
 
+## Use it online (Render)
+
+The app can run on [Render](https://render.com) (free plan), so phones can open it from
+anywhere over `https://` (phones only allow the microphone on https).
+
+**Before it goes online it needs a password**, because the address is public and every
+request uses your Gemini key:
+
+- `FAMILY_PASSWORD`: one shared password. The browser shows its own login box once;
+  type any username and this password. Empty = no password (only for your own computer).
+  Use only letters A–Z, digits and simple symbols: umlauts (ä, ö, ü, ß) never match.
+- `DAILY_REQUEST_LIMIT`: at most this many `/api/...` calls per day for everyone together
+  (default 300). Above it the page says "Tageslimit erreicht". The count starts again at
+  midnight (UTC) and after each restart.
+- `/health` is never protected: Render uses it to check that the app is alive.
+
+To try the password locally, put `FAMILY_PASSWORD=test` in `.env` and restart the server.
+
+**Render settings** (New → Web Service → this GitHub repo):
+
+| Field | Value |
+|---|---|
+| Region | Frankfurt (EU Central) |
+| Branch | `main` |
+| Runtime | Python 3 (the version comes from `.python-version`) |
+| Build Command | `pip install -r requirements.txt` |
+| Start Command | `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
+| Instance Type | Free |
+| Health Check Path | `/health` (under Advanced) |
+| Environment | `GEMINI_API_KEY`, `FAMILY_PASSWORD` (type them in Render yourself, never commit them) |
+
+Good to know: on the free plan the app sleeps after 15 minutes without visitors, and the
+first visit then waits about a minute. Every merge into `main` deploys again automatically.
+
 ## Run the tests
 
 ```powershell
@@ -133,6 +167,7 @@ and don't need a key.
 ```
 backend/
   main.py          the web server (FastAPI) and its routes
+  access.py        family password + daily limit (for the online version)
   config.py        settings read from .env
   models.py        the request / result data shapes
   providers/       one module per AI provider, holding all its services

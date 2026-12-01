@@ -12,6 +12,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
+from backend.access import count_daily_request, require_family_password
 from backend.config import Config
 from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
@@ -94,6 +95,13 @@ log = logging.getLogger("uvicorn.error")
 
 app = FastAPI(title="Darija ⇄ Deutsch Translator")
 
+# Checks that run before a route (see backend/access.py):
+# - the page needs the family password,
+# - the API routes need the password AND count towards the daily limit.
+# /health has neither, because the host (Render) calls it to see if the app is alive.
+PAGE_CHECKS = [Depends(require_family_password)]
+API_CHECKS = [Depends(require_family_password), Depends(count_daily_request)]
+
 
 @app.get("/health")
 def health() -> dict:
@@ -101,7 +109,7 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.get("/")
+@app.get("/", dependencies=PAGE_CHECKS)
 def index() -> FileResponse:
     """Send the main web page to the browser."""
     return FileResponse(FRONTEND_DIR / "index.html")
@@ -150,7 +158,7 @@ def get_translator() -> Translator:
     return build_translator()
 
 
-@app.post("/api/translate")
+@app.post("/api/translate", dependencies=API_CHECKS)
 def translate(
     request: TranslateRequest,
     translator: Translator = Depends(get_translator),
@@ -208,7 +216,7 @@ def get_transcriber() -> Transcriber:
     return build_transcriber()
 
 
-@app.post("/api/transcribe")
+@app.post("/api/transcribe", dependencies=API_CHECKS)
 def transcribe(
     audio: UploadFile = File(...),  # the recorded sound file (multipart upload)
     language: str = Form(...),  # the spoken language: "de" or "ary"
@@ -286,7 +294,7 @@ def get_synthesizer() -> Synthesizer:
     return build_synthesizer()
 
 
-@app.post("/api/speak")
+@app.post("/api/speak", dependencies=API_CHECKS)
 def speak(
     request: SpeakRequest,
     synthesizer: Synthesizer = Depends(get_synthesizer),
