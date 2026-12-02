@@ -58,6 +58,29 @@ GEMINI_TIMEOUT_SECONDS = 12
 # With 1, an overloaded Gemini fails fast and the user can press the button again.
 GEMINI_ATTEMPTS = 1
 
+# --- More time for longer input ---------------------------------------------------
+# The limits above are the baseline for a short sentence. Longer input gets a little
+# extra time on top, so a long text or a long recording isn't cut off too early,
+# while a short one still fails fast when Gemini hangs.
+EXTRA_SECONDS_PER_100_CHARS = 1  # translation: +1 s per 100 characters of text
+EXTRA_SECONDS_PER_10_AUDIO_SECONDS = 1  # transcription: +1 s per 10 s of speech
+# The page records WAV at 16 kHz, mono, 16-bit = 32,000 bytes per second of speech.
+WAV_BYTES_PER_SECOND = 16_000 * 2
+MAX_TIMEOUT_SECONDS = 60  # never wait longer than this for one try, however long the input
+
+
+def timeout_for_text(baseline: float, text: str) -> float:
+    """Time limit for one try with this text: baseline + extra for long texts."""
+    extra = len(text) / 100 * EXTRA_SECONDS_PER_100_CHARS
+    return min(baseline + extra, MAX_TIMEOUT_SECONDS)
+
+
+def timeout_for_audio(baseline: float, audio: bytes) -> float:
+    """Time limit for one try with this recording: baseline + extra for long recordings."""
+    audio_seconds = len(audio) / WAV_BYTES_PER_SECOND  # an estimate for other formats
+    extra = audio_seconds / 10 * EXTRA_SECONDS_PER_10_AUDIO_SECONDS
+    return min(baseline + extra, MAX_TIMEOUT_SECONDS)
+
 LANGUAGE_NAMES = {"de": "German", "ary": "Moroccan Darija"}
 
 
@@ -178,11 +201,14 @@ class GeminiTranslator(Translator):
 
         # Overload, timeout, wrong key, quota exceeded... -> call_gemini raises a
         # TranslationError with a kind; main.py shows the matching message and logs it.
+        # A long text gets more time; the total limit grows by the same extra seconds.
+        timeout = timeout_for_text(GEMINI_TIMEOUT_SECONDS, request.text)
         interaction = call_gemini(
             self.client,
             self.api_key,
             TranslationError,
-            timeout=GEMINI_TIMEOUT_SECONDS,
+            timeout=timeout,
+            total_seconds=GEMINI_TOTAL_SECONDS + (timeout - GEMINI_TIMEOUT_SECONDS),
             model=self.model,
             system_instruction=system_prompt,
             input=user_input,
@@ -249,11 +275,14 @@ class GeminiTranscriber(Transcriber):
             "schema": TranscriptionResult.model_json_schema(),
         }
 
+        # A long recording gets more time; the total limit grows by the same extra seconds.
+        timeout = timeout_for_audio(GEMINI_TRANSCRIBE_TIMEOUT_SECONDS, audio)
         interaction = call_gemini(
             self.client,
             self.api_key,
             TranscriptionError,
-            timeout=GEMINI_TRANSCRIBE_TIMEOUT_SECONDS,
+            timeout=timeout,
+            total_seconds=GEMINI_TOTAL_SECONDS + (timeout - GEMINI_TRANSCRIBE_TIMEOUT_SECONDS),
             model=self.model,
             system_instruction=system_prompt,
             input=data_input,
