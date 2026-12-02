@@ -23,6 +23,7 @@
 
     header {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      flex-wrap: wrap;  /* narrow phones: the buttons move to a second line */
       padding: 10px 14px; background: #1a7f5a; color: #fff;
     }
     header h1 { font-size: 1.2rem; margin: 0; }
@@ -101,12 +102,79 @@
       font-size: 16px;  /* 16px or more: iPhone doesn't zoom in when you tap the field */
       border: 1px solid #ccc; border-radius: 10px;
     }
+
+    .header-right { display: flex; align-items: center; gap: 10px; }
+    .face-open {
+      min-height: 36px; padding: 4px 10px; font-size: 0.95rem; font-weight: bold;
+      border: 2px solid #fff; border-radius: 18px; background: transparent; color: #fff; cursor: pointer;
+    }
+
+    /* ---- Face-to-face view ("Gegenüber") ----
+       Covers the whole screen. The phone lies flat between two people:
+       the top half is turned upside down for the person on the other side. */
+    #face {
+      position: fixed; inset: 0; z-index: 10;
+      display: flex; flex-direction: column;
+      background: #fff;
+    }
+    #face[hidden] { display: none; }
+    .half {
+      flex: 1; min-height: 0;
+      display: flex; flex-direction: column; gap: 10px;
+      padding: 14px 16px 16px;
+    }
+    .half.top { transform: rotate(180deg); padding-bottom: calc(16px + env(safe-area-inset-top)); }
+    .half.bottom { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
+    .half.lang-de { background: #fff; --accent: #1a7f5a; }
+    .half.lang-ary { background: #fbf0e6; --accent: #c4572e; }
+    .half-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .half-lang { font-weight: bold; color: var(--accent); font-size: 1rem; }
+    .half-replay {
+      min-width: 48px; min-height: 44px; font-size: 1.3rem;
+      border: 2px solid var(--accent); border-radius: 12px; background: #fff; cursor: pointer;
+    }
+    .half-replay[hidden] { display: none; }
+    .half-replay:disabled { opacity: 0.5; cursor: wait; }
+    .half-text { flex: 1; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; }
+    .half-main { font-size: clamp(1.5rem, 6.5vw, 2.3rem); line-height: 1.35; color: #222; }
+    .half-main.arabic { direction: rtl; text-align: right; font-size: clamp(1.8rem, 8vw, 2.8rem); line-height: 1.6; }
+    .half-main.own { font-size: 1.15rem; color: #666; }   /* what you said yourself: smaller */
+    .half-main.hint { font-size: 1.15rem; color: #777; }
+    .half-latin { margin-top: 6px; color: #555; font-style: italic; font-size: 1.15rem; }
+    .half-status { min-height: 1.3em; text-align: center; color: #555; font-size: 0.95rem; }
+    .half-status.error { color: #b00020; }
+    .half-status.recording { color: #c62828; font-weight: bold; }
+    .half-talk {
+      align-self: center;
+      width: 104px; height: 104px; border-radius: 50%;
+      border: none; background: var(--accent); color: #fff;
+      font-size: 1.05rem; font-weight: bold; cursor: pointer; touch-action: manipulation;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    .half-talk .icon { font-size: 1.9rem; line-height: 1; }
+    .half-talk:disabled { opacity: 0.45; cursor: wait; }
+    .half-talk.recording { background: #c62828; animation: ring 1.2s infinite; }
+    @keyframes ring {
+      0% { box-shadow: 0 0 0 0 rgba(198, 40, 40, 0.5); }
+      100% { box-shadow: 0 0 0 22px rgba(198, 40, 40, 0); }
+    }
+    .face-bar {
+      display: flex; justify-content: center; gap: 12px;
+      padding: 6px; background: #f2f2f2; border-top: 1px solid #ddd; border-bottom: 1px solid #ddd;
+    }
+    .face-bar button {
+      min-height: 40px; padding: 4px 14px; font-size: 1rem;
+      border: 1px solid #bbb; border-radius: 20px; background: #fff; cursor: pointer;
+    }
   </style>
 </head>
 <body>
   <header>
     <h1>Darija ⇄ Deutsch</h1>
-    <label class="autoplay"><input type="checkbox" id="autoplay" checked> Automatisch vorlesen</label>
+    <div class="header-right">
+      <label class="autoplay"><input type="checkbox" id="autoplay" checked> Automatisch vorlesen</label>
+      <button type="button" class="face-open" id="face-open" title="Gegenüber sitzen: Handy flach auf den Tisch legen">⇅ Gegenüber</button>
+    </div>
   </header>
 
   <!-- The conversation: one bubble per turn, newest at the bottom -->
@@ -133,6 +201,15 @@
     </div>
   </div>
 
+  <!-- Face-to-face view: one half per person, the top half upside down.
+       Which language sits on top is set by the script (⇅ swaps it). -->
+  <section id="face" hidden>
+    <div class="face-bar" id="face-bar">
+      <button type="button" id="face-swap" title="Sprachen oben/unten tauschen">⇅ Tauschen</button>
+      <button type="button" id="face-close" title="Zurück zum Chat">✕ Chat</button>
+    </div>
+  </section>
+
   <script>
     // ------------------------------------------------------------------
     // Settings
@@ -158,6 +235,7 @@
     let busy = false;        // true while a turn is being transcribed/translated
     let recording = null;    // the running recording, or null
     let typeLang = "de";     // language of the typed text
+    let latestTurn = null;   // the newest turn (the face-to-face view shows only this one)
 
     // "Automatisch vorlesen" is remembered in this browser (if storage is allowed).
     try {
@@ -202,7 +280,9 @@
       busy = value;
       for (const lang of ["de", "ary"]) {
         // While recording, only the recording button stays usable (to stop it)
-        talkButtons[lang].disabled = value || (recording !== null && recording.lang !== lang);
+        const off = value || (recording !== null && recording.lang !== lang);
+        talkButtons[lang].disabled = off;
+        faceHalves[lang].talk.disabled = off;
       }
       typeSend.disabled = value || recording !== null;
     }
@@ -218,6 +298,7 @@
       div.textContent = "⚠️ " + message;
       chat.appendChild(div);
       scrollToEnd(div);
+      faceShowError(message);
     }
 
     // Create a bubble for a new turn. Returns an object to fill it step by step.
@@ -259,17 +340,20 @@
       turn.el.status.addEventListener("click", () => {
         if (turn.el.status.classList.contains("tap")) { unlockAudio(); playTurn(turn); }
       });
+      latestTurn = turn;
       return turn;
     }
 
     function setTurnStatus(turn, text, cssClass = "") {
       turn.el.status.textContent = text;
       turn.el.status.className = "turn-status " + cssClass;
+      if (turn === latestTurn) faceSetStatusBoth(text, cssClass);
     }
 
     function showOriginal(turn, text) {
       turn.el.original.textContent = text;
       turn.el.original.classList.toggle("arabic", hasArabic(text));
+      faceShowOriginal(turn, text);
     }
 
     function showTranslation(turn, data) {
@@ -280,6 +364,7 @@
       turn.el.latin.textContent = turn.target === "ary" ? (data.transliteration || "") : "";
       turn.el.replay.hidden = !turn.text;
       scrollToEnd(turn.div);
+      faceShowTranslation(turn, data);
     }
 
     // ------------------------------------------------------------------
@@ -355,7 +440,8 @@
       }
       setTurnStatus(turn, "");
       showTranslation(turn, r.body || {});
-      if (autoplayBox.checked && turn.text) await playTurn(turn);
+      // Face to face: always read aloud (the other person may not read along).
+      if ((autoplayBox.checked || faceIsOpen()) && turn.text) await playTurn(turn);
     }
 
     async function transcribeAndTranslate(lang, wavBlob) {
@@ -414,6 +500,157 @@
     });
 
     // ------------------------------------------------------------------
+    // Face-to-face view ("Gegenüber")
+    //
+    // The same conversation as the chat, shown differently: one half of the
+    // screen per person, the top half upside down. Each half shows only the
+    // newest turn: big in the listener's half, small in the speaker's half.
+    // The chat keeps every turn, so closing the view shows the whole history.
+    // The address ends with #gegenueber while it's open (good for bookmarks).
+    // ------------------------------------------------------------------
+    const faceEl = document.getElementById("face");
+    const faceBar = document.getElementById("face-bar");
+    const FACE_HASH = "#gegenueber";
+    const FACE_TEXT = {
+      de:  { name: "🇩🇪 Deutsch", talk: "Sprich", stop: "Stopp",
+             hint: "Drück den Knopf und sprich Deutsch. Die Übersetzung erscheint auf der anderen Seite." },
+      ary: { name: "🇲🇦 Darija", talk: "Hdar", stop: "Wqef",
+             hint: "ضغط على الزر و هضر بالدارجة · dghet 3la l-bouton w hdar" },
+    };
+    // Progress messages shown on the Darija half in Darija instead of German.
+    const STATUS_IN_DARIJA = {
+      "👂 Höre zu…": "👂 Kansme3…",
+      "Übersetze…": "⏳ Kantarjem…",
+      "⏳ Lade Audio…": "⏳ …",
+      "🔊 tippen zum Abspielen": "🔊 dghet 3la 🔊",
+    };
+
+    // Build one half per language. Returns its parts, so we can fill them later.
+    function buildHalf(lang) {
+      const root = document.createElement("div");
+      root.className = "half lang-" + lang;
+      root.innerHTML = `
+        <div class="half-head">
+          <span class="half-lang"></span>
+          <button type="button" class="half-replay" title="Nochmal vorlesen" hidden>🔊</button>
+        </div>
+        <div class="half-text">
+          <div class="half-main hint"></div>
+          <div class="half-latin"></div>
+        </div>
+        <div class="half-status"></div>
+        <button type="button" class="half-talk"><span class="icon">🎤</span><span class="label"></span></button>`;
+      const half = {
+        root,
+        main: root.querySelector(".half-main"),
+        latin: root.querySelector(".half-latin"),
+        status: root.querySelector(".half-status"),
+        replay: root.querySelector(".half-replay"),
+        talk: root.querySelector(".half-talk"),
+        turnToReplay: null,   // the last turn translated INTO this language
+      };
+      root.querySelector(".half-lang").textContent = FACE_TEXT[lang].name;
+      half.main.textContent = FACE_TEXT[lang].hint;
+      half.main.classList.toggle("arabic", hasArabic(FACE_TEXT[lang].hint));
+      half.talk.querySelector(".label").textContent = FACE_TEXT[lang].talk;
+      half.talk.addEventListener("click", () => onTalkTap(lang));
+      half.replay.addEventListener("click", () => {
+        if (!half.turnToReplay) return;
+        unlockAudio();            // inside the tap: allowed to play on iPhone
+        playTurn(half.turnToReplay);
+      });
+      return half;
+    }
+
+    const faceHalves = { de: buildHalf("de"), ary: buildHalf("ary") };
+
+    // Which language sits on the top (upside-down) half. Remembered in this browser.
+    let faceTopLang = "ary";
+    try { if (localStorage.getItem("faceTop") === "de") faceTopLang = "de"; } catch (e) {}
+
+    function placeHalves() {
+      const top = faceHalves[faceTopLang];
+      const bottom = faceHalves[OTHER[faceTopLang]];
+      top.root.classList.add("top"); top.root.classList.remove("bottom");
+      bottom.root.classList.add("bottom"); bottom.root.classList.remove("top");
+      faceEl.insertBefore(top.root, faceBar);   // top half, then the bar...
+      faceEl.appendChild(bottom.root);          // ...then the bottom half
+    }
+    placeHalves();
+
+    const faceIsOpen = () => !faceEl.hidden;
+
+    function openFace() {
+      faceEl.hidden = false;
+      if (location.hash !== FACE_HASH) history.replaceState(null, "", FACE_HASH);
+    }
+
+    function closeFace() {
+      faceEl.hidden = true;
+      if (location.hash === FACE_HASH) history.replaceState(null, "", location.pathname + location.search);
+      if (latestTurn) scrollToEnd(latestTurn.div);
+    }
+
+    document.getElementById("face-open").addEventListener("click", openFace);
+    document.getElementById("face-close").addEventListener("click", closeFace);
+    document.getElementById("face-swap").addEventListener("click", () => {
+      faceTopLang = OTHER[faceTopLang];
+      try { localStorage.setItem("faceTop", faceTopLang); } catch (e) {}
+      placeHalves();
+    });
+    window.addEventListener("hashchange", () => (location.hash === FACE_HASH ? openFace() : closeFace()));
+    if (location.hash === FACE_HASH) openFace();
+
+    function faceSetStatus(lang, text, cssClass = "") {
+      const half = faceHalves[lang];
+      half.status.textContent = lang === "ary" ? (STATUS_IN_DARIJA[text] || text) : text;
+      half.status.className = "half-status " + cssClass;
+    }
+
+    function faceSetStatusBoth(text, cssClass = "") {
+      faceSetStatus("de", text, cssClass);
+      faceSetStatus("ary", text, cssClass);
+    }
+
+    function setHalfText(half, text, cssClass) {
+      half.main.textContent = text;
+      half.main.className = "half-main " + cssClass + (hasArabic(text) ? " arabic" : "");
+      half.latin.textContent = "";
+    }
+
+    // The speaker sees what was understood (small); the listener waits for the translation.
+    function faceShowOriginal(turn, text) {
+      setHalfText(faceHalves[turn.source], text, "own");
+      setHalfText(faceHalves[turn.target], "…", "hint");
+    }
+
+    // The listener sees the translation big (Darija: Arabic script + Latin below).
+    function faceShowTranslation(turn, data) {
+      const half = faceHalves[turn.target];
+      setHalfText(half, turn.text || "…", "");
+      half.latin.textContent = turn.target === "ary" ? (data.transliteration || "") : "";
+      half.turnToReplay = turn.text ? turn : null;
+      half.replay.hidden = !turn.text;
+      faceHalves[turn.source].replay.hidden = !faceHalves[turn.source].turnToReplay;
+    }
+
+    function faceShowError(message) {
+      faceSetStatusBoth("⚠️ " + message, "error");
+    }
+
+    // Show on both buttons (chat + face) that this language is recording, or not.
+    function showRecordingButtons(lang, isRecording) {
+      const button = talkButtons[lang];
+      button.classList.toggle("recording", isRecording);
+      button.querySelector(".flag").textContent = isRecording ? "⏹" : (lang === "de" ? "🇩🇪" : "🇲🇦");
+      button.querySelector(".label").textContent = isRecording ? "Stopp" : BUTTON_TEXT[lang];
+      const faceTalk = faceHalves[lang].talk;
+      faceTalk.classList.toggle("recording", isRecording);
+      faceTalk.querySelector(".icon").textContent = isRecording ? "⏹" : "🎤";
+      faceTalk.querySelector(".label").textContent = isRecording ? FACE_TEXT[lang].stop : FACE_TEXT[lang].talk;
+    }
+
+    // ------------------------------------------------------------------
     // Push-to-talk: press = start recording, press again = stop.
     //
     // We record WAV ourselves with the Web Audio API (Safari's own recorder
@@ -421,12 +658,14 @@
     // right inside the tap, before any waiting, because iPhone only allows
     // starting audio things directly from a tap.
     // ------------------------------------------------------------------
+    // Used by the chat buttons and the face-to-face buttons alike.
+    function onTalkTap(lang) {
+      unlockAudio();
+      if (recording && recording.lang === lang) stopRecording();
+      else if (!recording && !busy) startRecording(lang);
+    }
     for (const lang of ["de", "ary"]) {
-      talkButtons[lang].addEventListener("click", () => {
-        unlockAudio();
-        if (recording && recording.lang === lang) stopRecording();
-        else if (!recording && !busy) startRecording(lang);
-      });
+      talkButtons[lang].addEventListener("click", () => onTalkTap(lang));
     }
 
     async function startRecording(lang) {
@@ -471,13 +710,11 @@
       processor.connect(context.destination);
 
       Object.assign(recording, { stream, processor, chunks, inputRate: context.sampleRate, startedAt: Date.now(), starting: false });
-      const button = talkButtons[lang];
-      button.classList.add("recording");
-      button.querySelector(".flag").textContent = "⏹";
-      button.querySelector(".label").textContent = "Stopp";
+      showRecordingButtons(lang, true);
       const showTime = () => {
         const seconds = Math.floor((Date.now() - recording.startedAt) / 1000);
         setStatus(`🔴 ${LABELS[lang]}: Aufnahme läuft… ${seconds} s`, "recording");
+        faceSetStatus(lang, `🔴 ${seconds} s`, "recording");
         if (seconds >= MAX_RECORDING_SECONDS) stopRecording();
       };
       showTime();
@@ -493,11 +730,9 @@
       rec.stream.getTracks().forEach(t => t.stop());  // turns the microphone off
       await rec.context.close();
 
-      const button = talkButtons[rec.lang];
-      button.classList.remove("recording");
-      button.querySelector(".flag").textContent = rec.lang === "de" ? "🇩🇪" : "🇲🇦";
-      button.querySelector(".label").textContent = BUTTON_TEXT[rec.lang];
+      showRecordingButtons(rec.lang, false);
       setStatus("");
+      faceSetStatus(rec.lang, "");
 
       const wav = encodeWav(rec.chunks, rec.inputRate, WAV_SAMPLE_RATE);
       await transcribeAndTranslate(rec.lang, wav);
