@@ -115,7 +115,7 @@ def test_daily_limit_stops_after_the_limit():
     assert client.post("/api/translate", json=GOOD).status_code == 200
     response = client.post("/api/translate", json=GOOD)
     assert response.status_code == 429
-    assert "Tageslimit" in response.json()["detail"]
+    assert response.json()["detail"]["kind"] == "daily_limit"
 
 
 def test_wrong_password_does_not_use_the_limit():
@@ -152,7 +152,7 @@ def test_speak_limit_stops_speaking_but_not_translating():
     assert client.post("/api/speak", json=SPEAK).status_code == 200
     response = client.post("/api/speak", json=SPEAK)
     assert response.status_code == 429
-    assert "Vorlese-Limit" in response.json()["detail"]
+    assert response.json()["detail"]["kind"] == "speak_limit"
     # Translating still works.
     assert client.post("/api/translate", json=GOOD).status_code == 200
 
@@ -177,4 +177,4 @@ def test_shared_limit_also_stops_speaking():
     assert client.post("/api/translate", json=GOOD).status_code == 200
     response = client.post("/api/speak", json=SPEAK)
     assert response.status_code == 429
-    assert "Tageslimit" in response.json()["detail"]
+    assert response.json()["detail"]["kind"] == "daily_limit"

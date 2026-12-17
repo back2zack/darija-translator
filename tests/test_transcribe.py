@@ -70,7 +70,7 @@ def test_too_large_audio_returns_400(fake):
 
 
 def test_unknown_language_returns_400(fake):
-    response = upload(language="fr")
+    response = upload(language="xx")
     assert response.status_code == 400
     assert fake.calls == []
 
@@ -87,4 +87,4 @@ def test_transcriber_failure_returns_502():
     finally:
         main.app.dependency_overrides.clear()
     assert response.status_code == 502
-    assert response.json()["detail"] == "Gemini ist gerade überlastet, bitte nochmal versuchen."
+    assert response.json()["detail"]["kind"] == "overloaded"

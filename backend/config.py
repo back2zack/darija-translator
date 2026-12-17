@@ -5,6 +5,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from backend.languages import ALL_LANGUAGES
+
 BACKEND_DIR = Path(__file__).resolve().parent
 PROJECT_DIR = BACKEND_DIR.parent
 
@@ -52,11 +54,14 @@ class Config:
         self.tts_provider = os.environ.get("TTS_PROVIDER", "gemini")
         self.gemini_tts_model = os.environ.get("GEMINI_TTS_MODEL") or "gemini-3.8-flash-tts"
         self.gemini_tts_voice = os.environ.get("GEMINI_TTS_VOICE") or "Sulafat"
-        # One style instruction per language ("how to speak"), e.g. Moroccan Darija for "ary".
-        self.tts_style_files = {
-            language: BACKEND_DIR / "resources" / f"gemini_tts_style_{language}.txt"
-            for language in ("de", "ary")
-        }
+        # One style instruction ("how to speak") per language. A language with its own
+        # file (gemini_tts_style_ary.txt for Darija) uses it; every other language uses
+        # the general file, where {language} is replaced by the language's English name.
+        general_style_file = BACKEND_DIR / "resources" / "gemini_tts_style.txt"
+        self.tts_style_files = {}
+        for language in ALL_LANGUAGES:
+            own_file = BACKEND_DIR / "resources" / f"gemini_tts_style_{language}.txt"
+            self.tts_style_files[language] = own_file if own_file.exists() else general_style_file
         for style_file in self.tts_style_files.values():
             if not style_file.exists():
                 raise FileNotFoundError(

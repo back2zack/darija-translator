@@ -1,4 +1,6 @@
-"""Darija <-> Deutsch translator: the web server (backend).
+"""Darija translator: the web server (backend).
+
+Darija is always one side; the other side is a language from backend/languages.py.
 
 Run it from the project folder with:
     python -m uvicorn backend.main:app --reload
@@ -13,16 +15,20 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
 from backend.access import count_daily_request, count_daily_speak, require_family_password
+from backend import languages
 from backend.config import Config
+from backend.errors import (
+    ERROR_AUDIO_TOO_LONG,
+    ERROR_BAD_LANGUAGE_PAIR,
+    ERROR_EMPTY_AUDIO,
+    ERROR_EMPTY_TEXT,
+    ERROR_MISSING_KEY,
+    ERROR_UNKNOWN_LANGUAGE,
+    ERROR_UNSUPPORTED_AUDIO,
+    api_error,
+)
 from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
-    ERROR_AUTH,
-    ERROR_BAD_ANSWER,
-    ERROR_CONNECTION,
-    ERROR_OTHER,
-    ERROR_OVERLOADED,
-    ERROR_RATE_LIMITED,
-    ERROR_TIMEOUT,
     ProviderError,
     SynthesisError,
     Synthesizer,
@@ -41,8 +47,6 @@ from backend.providers.gemini_provider import (
 # Folder that holds the web page (frontend/), found relative to this file
 # so the app works no matter which folder you start it from.
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
-
-SUPPORTED_LANGUAGES = {"de", "ary"}  # "de" = German, "ary" = Moroccan Darija
 
 # Audio upload limits. The page records WAV (mono, 16 kHz) = about 32 KB per second,
 # so 10 MB is about 5 minutes. Gemini accepts at most 20 MB per request.
@@ -64,28 +68,17 @@ SUPPORTED_AUDIO_TYPES = {
     "audio/webm",
 }
 
-# The message the page shows for each kind of provider failure.
-ERROR_MESSAGES = {
-    ERROR_OVERLOADED: "Gemini ist gerade überlastet, bitte nochmal versuchen.",
-    ERROR_RATE_LIMITED: "Limit erreicht – bitte kurz warten und nochmal versuchen.",
-    ERROR_TIMEOUT: "Zeitüberschreitung – Gemini hat zu lange gebraucht. Bitte nochmal versuchen.",
-    ERROR_AUTH: "API-Schlüssel ungültig oder ohne Berechtigung – bitte GEMINI_API_KEY in .env prüfen.",
-    ERROR_CONNECTION: "Verbindungsproblem – bitte Internetverbindung prüfen und nochmal versuchen.",
-    ERROR_BAD_ANSWER: "Gemini hat eine unerwartete Antwort geschickt. Bitte nochmal versuchen.",
-    ERROR_OTHER: "Unerwarteter Fehler beim KI-Dienst. Details stehen im Server-Fenster.",
-}
-
-
 def provider_failure(task: str, error: ProviderError, seconds: float) -> HTTPException:
     """Log the real cause of a provider failure and build the error for the page.
+
+    The page gets only the kind (e.g. "overloaded") and shows it in the user's language.
 
     The log line shows the kind and the provider's description, e.g.
     "translate: 1.2 s (failed: overloaded – InternalServerError 503: ...)".
     """
     log.info("%s: %.1f s (failed: %s – %s)", task, seconds, error.kind, error)
-    message = ERROR_MESSAGES.get(error.kind, ERROR_MESSAGES[ERROR_OTHER])
     # 502 "Bad Gateway" = the service we depend on (Gemini) failed, not our server.
-    return HTTPException(status_code=502, detail=message)
+    return api_error(502, error.kind)
 
 
 # Timing lines go to the server output, e.g. "transcribe: 2.8 s (ok)".
@@ -93,7 +86,7 @@ def provider_failure(task: str, error: ProviderError, seconds: float) -> HTTPExc
 # Never log the text, the audio or the API key here.
 log = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="Darija ⇄ Deutsch Translator")
+app = FastAPI(title="Darija Translator")
 
 # Checks that run before a route (see backend/access.py):
 # - the page needs the family password,
@@ -122,14 +115,20 @@ def index() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
+@app.get("/api/languages", dependencies=PAGE_CHECKS)
+def list_languages() -> dict:
+    """The language list, so the page builds its picker from the backend's list.
+
+    Only the password check: it doesn't call an AI, so it doesn't count
+    towards the daily limit.
+    """
+    return languages.as_json()
+
+
 def check_gemini_key(app_config: Config) -> None:
     """Stop with a clear message if the Gemini key is missing."""
     if app_config.gemini_api_key == "":
-        raise HTTPException(
-            status_code=503,
-            detail="GEMINI_API_KEY is missing. Put your key in the .env file "
-            "and restart the server.",
-        )
+        raise api_error(503, ERROR_MISSING_KEY)
 
 
 # ---------------------------------------------------------------------------
@@ -170,24 +169,14 @@ def translate(
     request: TranslateRequest,
     translator: Translator = Depends(get_translator),
 ) -> TranslationResult:
-    """Translate text between German and Darija."""
+    """Translate text between Darija and one of the listed languages."""
     text = request.text.strip()
     if not text:
-        raise HTTPException(
-            status_code=400, detail="Please type some text to translate."
-        )
-    if (
-        request.source not in SUPPORTED_LANGUAGES
-        or request.target not in SUPPORTED_LANGUAGES
-    ):
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unknown language. Use one of: {', '.join(sorted(SUPPORTED_LANGUAGES))}.",
-        )
-    if request.source == request.target:
-        raise HTTPException(
-            status_code=400, detail="Source and target language must be different."
-        )
+        raise api_error(400, ERROR_EMPTY_TEXT)
+    if not (languages.is_supported(request.source) and languages.is_supported(request.target)):
+        raise api_error(400, ERROR_UNKNOWN_LANGUAGE)
+    if not languages.is_valid_pair(request.source, request.target):
+        raise api_error(400, ERROR_BAD_LANGUAGE_PAIR)
 
     start = time.perf_counter()
     try:
@@ -225,36 +214,27 @@ def get_transcriber() -> Transcriber:
 @app.post("/api/transcribe", dependencies=API_CHECKS)
 def transcribe(
     audio: UploadFile = File(...),  # the recorded sound file (multipart upload)
-    language: str = Form(...),  # the spoken language: "de" or "ary"
+    language: str = Form(...),  # the spoken language, e.g. "fr" or "ary"
     transcriber: Transcriber = Depends(get_transcriber),
 ) -> TranscriptionResult:
-    """Turn a recording of German or Darija speech into text."""
-    if language not in SUPPORTED_LANGUAGES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unknown language. Use one of: {', '.join(sorted(SUPPORTED_LANGUAGES))}.",
-        )
+    """Turn a recording of speech (Darija or a listed language) into text."""
+    if not languages.is_supported(language):
+        raise api_error(400, ERROR_UNKNOWN_LANGUAGE)
 
     # "audio/webm;codecs=opus" -> "audio/webm"
     mime_type = (audio.content_type or "").split(";")[0].strip().lower()
     if mime_type not in SUPPORTED_AUDIO_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported audio format: {mime_type or 'unknown'}.",
+        raise api_error(
+            400, ERROR_UNSUPPORTED_AUDIO, f"Unsupported audio format: {mime_type or 'unknown'}."
         )
 
     # Read at most one byte more than allowed, to notice a too-large file
     # without loading a huge file into memory.
     data = audio.file.read(MAX_AUDIO_BYTES + 1)
     if not data:
-        raise HTTPException(
-            status_code=400, detail="The recording is empty. Please try again."
-        )
+        raise api_error(400, ERROR_EMPTY_AUDIO)
     if len(data) > MAX_AUDIO_BYTES:
-        raise HTTPException(
-            status_code=400,
-            detail="The recording is too long. Please keep it under 5 minutes.",
-        )
+        raise api_error(400, ERROR_AUDIO_TOO_LONG)
 
     start = time.perf_counter()
     try:
@@ -308,12 +288,9 @@ def speak(
     """Read a text aloud: returns an audio file (not JSON) that the page plays."""
     text = request.text.strip()
     if not text:
-        raise HTTPException(status_code=400, detail="Please give some text to read aloud.")
-    if request.language not in SUPPORTED_LANGUAGES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unknown language. Use one of: {', '.join(sorted(SUPPORTED_LANGUAGES))}.",
-        )
+        raise api_error(400, ERROR_EMPTY_TEXT)
+    if not languages.is_supported(request.language):
+        raise api_error(400, ERROR_UNKNOWN_LANGUAGE)
 
     start = time.perf_counter()
     try:

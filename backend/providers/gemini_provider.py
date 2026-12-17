@@ -25,6 +25,7 @@ from google.genai._interactions import (
 from google.genai._interactions import APIError as GeminiAPIError
 
 from backend.config import Config
+from backend.languages import english_name, partner_of_darija
 from backend.models import SpeechResult, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
     ERROR_AUTH,
@@ -81,7 +82,15 @@ def timeout_for_audio(baseline: float, audio: bytes) -> float:
     extra = audio_seconds / 10 * EXTRA_SECONDS_PER_10_AUDIO_SECONDS
     return min(baseline + extra, MAX_TIMEOUT_SECONDS)
 
-LANGUAGE_NAMES = {"de": "German", "ary": "Moroccan Darija"}
+# The placeholder in the prompt files. The provider replaces it per request with
+# a language's English name (from backend/languages.py), e.g. "French".
+# (str.replace, not str.format: the prompts contain JSON with { } in the examples.)
+LANGUAGE_PLACEHOLDER = "{language}"
+
+
+def fill_language(template: str, language_code: str) -> str:
+    """Put the language's English name into a prompt, e.g. "{language}" -> "French"."""
+    return template.replace(LANGUAGE_PLACEHOLDER, english_name(language_code))
 
 
 def classify_gemini_error(error: GeminiAPIError, api_key: str = "") -> tuple[str, str]:
@@ -193,9 +202,13 @@ class GeminiTranslator(Translator):
     def translate(self, request: TranslateRequest) -> TranslationResult:
         """Translate the text in the request and return the result."""
         # Read the prompt on every call, so it can be tuned without restarting the server.
-        system_prompt = self.prompts_dir.read_text(encoding="utf-8")
-        source_lang = LANGUAGE_NAMES[request.source]
-        target_lang = LANGUAGE_NAMES[request.target]
+        # {language} = the non-Darija side of this conversation, e.g. French.
+        system_prompt = fill_language(
+            self.prompts_dir.read_text(encoding="utf-8"),
+            partner_of_darija(request.source, request.target),
+        )
+        source_lang = english_name(request.source)
+        target_lang = english_name(request.target)
 
         user_input = f"Translate from the {source_lang} to {target_lang} the following text:\n{request.text}"
 
@@ -251,12 +264,15 @@ class GeminiTranscriber(Transcriber):
 
         audio:     the recorded sound file, as raw bytes
         mime_type: the file type, e.g. "audio/wav"
-        language:  the spoken language, e.g. "de" or "ary"
+        language:  the spoken language, e.g. "fr" or "ary"
         """
         # Read the prompt on every call, so it can be tuned without restarting the server.
-        system_prompt = self.transcriber_prompt_file.read_text(encoding="utf-8")
+        # {language} = the language spoken in this recording.
+        system_prompt = fill_language(
+            self.transcriber_prompt_file.read_text(encoding="utf-8"), language
+        )
 
-        lang = LANGUAGE_NAMES[language]
+        lang = english_name(language)
 
         data_input = [
             {
@@ -326,7 +342,8 @@ class GeminiSynthesizer(Synthesizer):
     def synthesize(self, text: str, language: str) -> SpeechResult:
         """Send the text to a Gemini TTS model and return the spoken audio (WAV)."""
         # Read the style on every call, so it can be tuned without restarting the server.
-        style = self.style_files[language].read_text(encoding="utf-8").strip()
+        # The general style file has a {language} placeholder; Darija's own file has none.
+        style = fill_language(self.style_files[language].read_text(encoding="utf-8"), language).strip()
 
         interaction = call_gemini(
             self.client,

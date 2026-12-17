@@ -56,7 +56,7 @@ def test_empty_text_returns_400(fake):
 
 
 def test_unknown_language_returns_400(fake):
-    response = client.post("/api/speak", json={"text": "Bonjour", "language": "fr"})
+    response = client.post("/api/speak", json={"text": "Hallo", "language": "xx"})
     assert response.status_code == 400
     assert fake.calls == []
 
@@ -68,7 +68,7 @@ def test_synthesizer_failure_returns_502():
     finally:
         main.app.dependency_overrides.clear()
     assert response.status_code == 502
-    assert response.json()["detail"] == "Gemini ist gerade überlastet, bitte nochmal versuchen."
+    assert response.json()["detail"]["kind"] == "overloaded"
 
 
 def test_failure_log_does_not_contain_the_text(caplog):

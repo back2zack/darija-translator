@@ -65,7 +65,7 @@ class Transcriber(ABC):
 
         audio:     the recorded sound file, as raw bytes
         mime_type: the file type, e.g. "audio/wav"
-        language:  the spoken language, "de" or "ary"
+        language:  the spoken language, a code from backend/languages.py, e.g. "fr" or "ary"
         """
         pass
 
@@ -83,7 +83,7 @@ class Synthesizer(ABC):
     def synthesize(self, text: str, language: str) -> SpeechResult:
         """Read `text` aloud and return the audio.
 
-        text:      what to say (German text, or Darija in Arabic script)
-        language:  the language of the text, "de" or "ary"
+        text:      what to say (e.g. French text, or Darija in Arabic script)
+        language:  the language of the text, e.g. "fr" or "ary"
         """
         pass

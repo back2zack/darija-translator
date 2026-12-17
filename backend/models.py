@@ -5,8 +5,8 @@ class TranslateRequest(BaseModel):
     """The JSON body the page sends (the passengers on the incoming bus)."""
 
     text: str
-    source: str  # "de" or "ary"
-    target: str  # "de" or "ary"
+    source: str  # a language code from backend/languages.py, e.g. "fr" or "ary"
+    target: str  # one side must be "ary" (Darija)
 
 
 class TranslationResult(BaseModel):
@@ -26,7 +26,7 @@ class SpeakRequest(BaseModel):
     """The JSON body for /api/speak: which text to read aloud, in which language."""
 
     text: str
-    language: str  # "de" or "ary"
+    language: str  # e.g. "fr" or "ary"
 
 
 class SpeechResult(BaseModel):
