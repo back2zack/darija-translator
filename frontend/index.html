@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="de">
+<html lang="de">  <!-- lang and title are set by the script from the chosen language -->
 <head>
   <meta charset="UTF-8">
   <!-- viewport-fit=cover: use the whole iPhone screen; safe-area padding below keeps buttons reachable -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Darija ⇄ Deutsch</title>
+  <title>Darija Translator</title>
   <style>
     * { box-sizing: border-box; }
     html, body { margin: 0; height: 100%; }
@@ -29,6 +29,11 @@
     header h1 { font-size: 1.2rem; margin: 0; }
     .autoplay { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; }
     .autoplay input { width: 22px; height: 22px; }
+    .lang-picker {
+      min-height: 36px; padding: 4px 6px; font-size: 1rem;
+      border: 2px solid #fff; border-radius: 10px; background: #1a7f5a; color: #fff;
+    }
+    .lang-picker:disabled { opacity: 0.6; }
 
     /* ---- Conversation list ---- */
     #chat {
@@ -47,7 +52,8 @@
       box-shadow: 0 1px 2px rgba(0,0,0,0.12);
       overflow-wrap: anywhere;
     }
-    .turn.from-de { align-self: flex-start; border-bottom-left-radius: 4px; }
+    /* "other" = the chosen language (French, German...), "ary" = Darija */
+    .turn.from-other { align-self: flex-start; border-bottom-left-radius: 4px; }
     .turn.from-ary { align-self: flex-end; border-bottom-right-radius: 4px; background: #e6f4ee; }
     .turn.error {
       align-self: center; max-width: 95%;
@@ -125,8 +131,8 @@
     }
     .half.top { transform: rotate(180deg); padding-bottom: calc(16px + env(safe-area-inset-top)); }
     .half.bottom { padding-bottom: calc(16px + env(safe-area-inset-bottom)); }
-    .half.lang-de { background: #fff; --accent: #1a7f5a; }
-    .half.lang-ary { background: #fbf0e6; --accent: #c4572e; }
+    .half.side-other { background: #fff; --accent: #1a7f5a; }
+    .half.side-ary { background: #fbf0e6; --accent: #c4572e; }
     .half-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .half-lang { font-weight: bold; color: var(--accent); font-size: 1rem; }
     .half-replay {
@@ -170,43 +176,46 @@
 </head>
 <body>
   <header>
-    <h1>Darija ⇄ Deutsch</h1>
+    <h1 id="title">Darija</h1>
     <div class="header-right">
-      <label class="autoplay"><input type="checkbox" id="autoplay" checked> Automatisch vorlesen</label>
-      <button type="button" class="face-open" id="face-open" title="Gegenüber sitzen: Handy flach auf den Tisch legen">⇅ Gegenüber</button>
+      <!-- The language picker: filled from /api/languages (the backend's language list) -->
+      <select id="lang-picker" class="lang-picker" disabled></select>
+      <label class="autoplay"><input type="checkbox" id="autoplay" checked> <span id="autoplay-label"></span></label>
+      <button type="button" class="face-open" id="face-open"></button>
     </div>
   </header>
 
   <!-- The conversation: one bubble per turn, newest at the bottom -->
   <main id="chat">
     <p class="hint" id="hint">
-      Drück 🇩🇪 oder 🇲🇦, sprich, und drück nochmal zum Stoppen.<br>
-      Die Übersetzung erscheint hier und wird vorgelesen.<br>
+      <span id="hint-1"></span><br>
+      <span id="hint-2"></span><br>
       <span dir="rtl">ضغط على 🇲🇦 و هضر بالدارجة</span>
     </p>
   </main>
 
   <div class="controls">
     <p id="status"></p>
-    <!-- Two big push-to-talk buttons: press = start recording, press again = stop -->
+    <!-- Two big push-to-talk buttons: press = start recording, press again = stop.
+         "other" = the language chosen in the picker, "ary" = Darija. -->
     <div class="talk">
-      <button type="button" id="talk-de"><span class="flag">🇩🇪</span><span class="label">Deutsch sprechen</span></button>
-      <button type="button" id="talk-ary"><span class="flag">🇲🇦</span><span class="label">Darija hdar</span></button>
+      <button type="button" id="talk-other" disabled><span class="flag"></span><span class="label"></span></button>
+      <button type="button" id="talk-ary" disabled><span class="flag">🇲🇦</span><span class="label">Darija hdar</span></button>
     </div>
     <!-- Fallback: type a sentence. The flag button chooses the language you type in. -->
     <div class="type">
-      <button type="button" id="type-lang" title="Sprache des getippten Textes">🇩🇪</button>
-      <input type="text" id="type-text" placeholder="…oder hier tippen" enterkeyhint="send" autocomplete="off">
-      <button type="button" id="type-send" title="Übersetzen">➤</button>
+      <button type="button" id="type-lang"></button>
+      <input type="text" id="type-text" enterkeyhint="send" autocomplete="off">
+      <button type="button" id="type-send" disabled>➤</button>
     </div>
   </div>
 
   <!-- Face-to-face view: one half per person, the top half upside down.
-       Which language sits on top is set by the script (⇅ swaps it). -->
+       Which side sits on top is set by the script (⇅ swaps it). -->
   <section id="face" hidden>
     <div class="face-bar" id="face-bar">
-      <button type="button" id="face-swap" title="Sprachen oben/unten tauschen">⇅ Tauschen</button>
-      <button type="button" id="face-close" title="Zurück zum Chat">✕ Chat</button>
+      <button type="button" id="face-swap"></button>
+      <button type="button" id="face-close"></button>
     </div>
   </section>
 
@@ -214,19 +223,328 @@
     // ------------------------------------------------------------------
     // Settings
     // ------------------------------------------------------------------
+    const LANGUAGES_URL = "/api/languages";
     const TRANSLATE_URL = "/api/translate";
     const TRANSCRIBE_URL = "/api/transcribe";
     const SPEAK_URL = "/api/speak";
     const MAX_RECORDING_SECONDS = 120;  // stop automatically after 2 minutes
     const WAV_SAMPLE_RATE = 16000;      // 16 kHz mono is plenty for speech
-    const OTHER = { de: "ary", ary: "de" };
-    const LABELS = { de: "🇩🇪 Deutsch", ary: "🇲🇦 Darija" };
-    const BUTTON_TEXT = { de: "Deutsch sprechen", ary: "Darija hdar" };
+
+    // ------------------------------------------------------------------
+    // Page texts (i18n = "internationalization")
+    //
+    // One dictionary per language, chosen by the picker. If a text is missing
+    // in a language, the German one is used (the fallback language).
+    // A new language in backend/languages.py works without an entry here
+    // (all German); add an entry to show its own texts.
+    // {flag} and {status} are filled in by t(...).
+    // err_<kind>: the backend sends an error "kind" (e.g. "timeout"), the page
+    // shows the sentence for that kind in the chosen language.
+    // ------------------------------------------------------------------
+    const FALLBACK_LANGUAGE = "de";
+    const UI_TEXT = {
+      de: {
+        autoplay: "Automatisch vorlesen",
+        faceOpen: "⇅ Gegenüber", faceOpenTitle: "Gegenüber sitzen: Handy flach auf den Tisch legen",
+        languageTitle: "Sprache",
+        hint1: "Drück {flag} oder 🇲🇦, sprich, und drück nochmal zum Stoppen.",
+        hint2: "Die Übersetzung erscheint hier und wird vorgelesen.",
+        talk: "Sprechen", stop: "Stopp", recording: "Aufnahme läuft…",
+        typePlaceholder: "…oder hier tippen", typeLangTitle: "Sprache des getippten Textes", send: "Übersetzen",
+        replay: "Vorlesen", replayAgain: "Nochmal vorlesen",
+        listening: "👂 Höre zu…", translating: "Übersetze…", loadingAudio: "⏳ Lade Audio…",
+        tapToPlay: "🔊 tippen zum Abspielen",
+        noTranslation: "(keine Übersetzung in der Antwort)",
+        nothingUnderstood: "Nichts verstanden. Bitte nochmal sprechen.",
+        audioFailed: "Audio konnte nicht geladen werden. Läuft der Server?",
+        serverUnreachable: "Server nicht erreichbar. Läuft er noch?",
+        serverError: "Server-Fehler (HTTP {status}).",
+        invalidRequest: "Ungültige Anfrage: ",
+        micNeedsHttps: "Das Mikrofon geht nur über http://localhost oder https:// (nicht über eine normale http-Adresse).",
+        micDenied: "Mikrofon-Zugriff verweigert. Erlaube das Mikrofon in den Browser-Einstellungen und lade die Seite neu.",
+        micNotFound: "Kein Mikrofon gefunden.",
+        micFailed: "Mikrofon konnte nicht gestartet werden: ",
+        faceTalk: "Sprich",
+        faceHint: "Drück den Knopf und sprich. Die Übersetzung erscheint auf der anderen Seite.",
+        faceSwap: "⇅ Tauschen", faceSwapTitle: "Sprachen oben/unten tauschen",
+        faceClose: "✕ Chat", faceCloseTitle: "Zurück zum Chat",
+        err_overloaded: "Der KI-Dienst ist gerade überlastet, bitte nochmal versuchen.",
+        err_rate_limited: "Limit erreicht – bitte kurz warten und nochmal versuchen.",
+        err_timeout: "Zeitüberschreitung – der KI-Dienst hat zu lange gebraucht. Bitte nochmal versuchen.",
+        err_auth: "API-Schlüssel ungültig oder ohne Berechtigung – bitte GEMINI_API_KEY in .env prüfen.",
+        err_connection: "Verbindungsproblem – bitte Internetverbindung prüfen und nochmal versuchen.",
+        err_bad_answer: "Der KI-Dienst hat eine unerwartete Antwort geschickt. Bitte nochmal versuchen.",
+        err_other: "Unerwarteter Fehler beim KI-Dienst. Details stehen im Server-Log.",
+        err_empty_text: "Bitte einen Text eingeben.",
+        err_unknown_language: "Diese Sprache wird nicht unterstützt.",
+        err_bad_language_pair: "Eine Seite muss Darija sein, die andere eine andere Sprache.",
+        err_empty_audio: "Die Aufnahme ist leer. Bitte nochmal versuchen.",
+        err_audio_too_long: "Die Aufnahme ist zu lang. Bitte unter 5 Minuten bleiben.",
+        err_unsupported_audio: "Dieses Audioformat wird nicht unterstützt.",
+        err_missing_key: "GEMINI_API_KEY fehlt. Den Schlüssel in .env eintragen und den Server neu starten.",
+        err_daily_limit: "Tageslimit erreicht – die App ist heute genug benutzt worden. Morgen geht es wieder.",
+        err_speak_limit: "Vorlese-Limit für heute erreicht – übersetzen geht weiter, nur ohne Ton. Morgen geht es wieder.",
+      },
+      fr: {
+        autoplay: "Lecture automatique",
+        faceOpen: "⇅ Face à face", faceOpenTitle: "Face à face : poser le téléphone à plat sur la table",
+        languageTitle: "Langue",
+        hint1: "Appuie sur {flag} ou 🇲🇦, parle, puis appuie encore pour arrêter.",
+        hint2: "La traduction s'affiche ici et est lue à voix haute.",
+        talk: "Parler", stop: "Stop", recording: "Enregistrement…",
+        typePlaceholder: "…ou écris ici", typeLangTitle: "Langue du texte écrit", send: "Traduire",
+        replay: "Lire à voix haute", replayAgain: "Relire",
+        listening: "👂 J'écoute…", translating: "Traduction…", loadingAudio: "⏳ Chargement de l'audio…",
+        tapToPlay: "🔊 touche pour écouter",
+        noTranslation: "(pas de traduction dans la réponse)",
+        nothingUnderstood: "Je n'ai rien compris. Parle encore, s'il te plaît.",
+        audioFailed: "Impossible de charger l'audio. Le serveur tourne-t-il ?",
+        serverUnreachable: "Serveur injoignable. Tourne-t-il encore ?",
+        serverError: "Erreur du serveur (HTTP {status}).",
+        invalidRequest: "Requête invalide : ",
+        micNeedsHttps: "Le micro ne fonctionne que via http://localhost ou https:// (pas avec une adresse http normale).",
+        micDenied: "Accès au micro refusé. Autorise le micro dans les réglages du navigateur et recharge la page.",
+        micNotFound: "Aucun micro trouvé.",
+        micFailed: "Impossible de démarrer le micro : ",
+        faceTalk: "Parle",
+        faceHint: "Appuie sur le bouton et parle. La traduction s'affiche de l'autre côté.",
+        faceSwap: "⇅ Inverser", faceSwapTitle: "Inverser les langues haut/bas",
+        faceClose: "✕ Chat", faceCloseTitle: "Retour au chat",
+        err_overloaded: "Le service d'IA est surchargé en ce moment. Réessaie, s'il te plaît.",
+        err_rate_limited: "Limite atteinte – attends un peu et réessaie.",
+        err_timeout: "Délai dépassé – le service d'IA a mis trop de temps. Réessaie.",
+        err_auth: "Clé API invalide ou sans autorisation – vérifie GEMINI_API_KEY dans .env.",
+        err_connection: "Problème de connexion – vérifie la connexion internet et réessaie.",
+        err_bad_answer: "Le service d'IA a envoyé une réponse inattendue. Réessaie.",
+        err_other: "Erreur inattendue du service d'IA. Les détails sont dans le journal du serveur.",
+        err_empty_text: "Écris un texte, s'il te plaît.",
+        err_unknown_language: "Cette langue n'est pas prise en charge.",
+        err_bad_language_pair: "Un côté doit être le darija, l'autre une autre langue.",
+        err_empty_audio: "L'enregistrement est vide. Réessaie.",
+        err_audio_too_long: "L'enregistrement est trop long. Reste sous 5 minutes.",
+        err_unsupported_audio: "Ce format audio n'est pas pris en charge.",
+        err_missing_key: "GEMINI_API_KEY manque. Mets la clé dans .env et redémarre le serveur.",
+        err_daily_limit: "Limite du jour atteinte – l'app a assez servi aujourd'hui. Ça remarche demain.",
+        err_speak_limit: "Limite de lecture atteinte pour aujourd'hui – la traduction marche encore, mais sans son. Ça remarche demain.",
+      },
+      en: {
+        autoplay: "Read aloud automatically",
+        faceOpen: "⇅ Face to face", faceOpenTitle: "Sit face to face: lay the phone flat on the table",
+        languageTitle: "Language",
+        hint1: "Press {flag} or 🇲🇦, speak, and press again to stop.",
+        hint2: "The translation appears here and is read aloud.",
+        talk: "Speak", stop: "Stop", recording: "Recording…",
+        typePlaceholder: "…or type here", typeLangTitle: "Language of the typed text", send: "Translate",
+        replay: "Read aloud", replayAgain: "Read again",
+        listening: "👂 Listening…", translating: "Translating…", loadingAudio: "⏳ Loading audio…",
+        tapToPlay: "🔊 tap to play",
+        noTranslation: "(no translation in the answer)",
+        nothingUnderstood: "Nothing understood. Please speak again.",
+        audioFailed: "Could not load the audio. Is the server running?",
+        serverUnreachable: "Server not reachable. Is it still running?",
+        serverError: "Server error (HTTP {status}).",
+        invalidRequest: "Invalid request: ",
+        micNeedsHttps: "The microphone only works via http://localhost or https:// (not a normal http address).",
+        micDenied: "Microphone access denied. Allow the microphone in the browser settings and reload the page.",
+        micNotFound: "No microphone found.",
+        micFailed: "Could not start the microphone: ",
+        faceTalk: "Speak",
+        faceHint: "Press the button and speak. The translation appears on the other side.",
+        faceSwap: "⇅ Swap", faceSwapTitle: "Swap the top and bottom languages",
+        faceClose: "✕ Chat", faceCloseTitle: "Back to the chat",
+        err_overloaded: "The AI service is busy right now. Please try again.",
+        err_rate_limited: "Limit reached – please wait a moment and try again.",
+        err_timeout: "Timeout – the AI service took too long. Please try again.",
+        err_auth: "API key invalid or not allowed – check GEMINI_API_KEY in .env.",
+        err_connection: "Connection problem – check the internet connection and try again.",
+        err_bad_answer: "The AI service sent an unexpected answer. Please try again.",
+        err_other: "Unexpected error at the AI service. Details are in the server log.",
+        err_empty_text: "Please enter some text.",
+        err_unknown_language: "This language is not supported.",
+        err_bad_language_pair: "One side must be Darija and the other side another language.",
+        err_empty_audio: "The recording is empty. Please try again.",
+        err_audio_too_long: "The recording is too long. Please keep it under 5 minutes.",
+        err_unsupported_audio: "This audio format is not supported.",
+        err_missing_key: "GEMINI_API_KEY is missing. Put the key in .env and restart the server.",
+        err_daily_limit: "Daily limit reached – the app has been used enough today. It works again tomorrow.",
+        err_speak_limit: "Read-aloud limit reached for today – translating still works, just without sound. It works again tomorrow.",
+      },
+      es: {
+        autoplay: "Leer en voz alta",
+        faceOpen: "⇅ Cara a cara", faceOpenTitle: "Cara a cara: deja el móvil plano sobre la mesa",
+        languageTitle: "Idioma",
+        hint1: "Pulsa {flag} o 🇲🇦, habla y vuelve a pulsar para parar.",
+        hint2: "La traducción aparece aquí y se lee en voz alta.",
+        talk: "Hablar", stop: "Parar", recording: "Grabando…",
+        typePlaceholder: "…o escribe aquí", typeLangTitle: "Idioma del texto escrito", send: "Traducir",
+        replay: "Leer en voz alta", replayAgain: "Leer otra vez",
+        listening: "👂 Escuchando…", translating: "Traduciendo…", loadingAudio: "⏳ Cargando audio…",
+        tapToPlay: "🔊 toca para escuchar",
+        noTranslation: "(no hay traducción en la respuesta)",
+        nothingUnderstood: "No he entendido nada. Habla otra vez, por favor.",
+        audioFailed: "No se pudo cargar el audio. ¿Está funcionando el servidor?",
+        serverUnreachable: "No se puede contactar con el servidor. ¿Sigue funcionando?",
+        serverError: "Error del servidor (HTTP {status}).",
+        invalidRequest: "Solicitud no válida: ",
+        micNeedsHttps: "El micrófono solo funciona con http://localhost o https:// (no con una dirección http normal).",
+        micDenied: "Acceso al micrófono denegado. Permite el micrófono en los ajustes del navegador y recarga la página.",
+        micNotFound: "No se encontró ningún micrófono.",
+        micFailed: "No se pudo iniciar el micrófono: ",
+        faceTalk: "Habla",
+        faceHint: "Pulsa el botón y habla. La traducción aparece en el otro lado.",
+        faceSwap: "⇅ Cambiar", faceSwapTitle: "Cambiar los idiomas de arriba y abajo",
+        faceClose: "✕ Chat", faceCloseTitle: "Volver al chat",
+        err_overloaded: "El servicio de IA está saturado ahora mismo. Inténtalo de nuevo.",
+        err_rate_limited: "Límite alcanzado: espera un momento y vuelve a intentarlo.",
+        err_timeout: "Tiempo agotado: el servicio de IA tardó demasiado. Inténtalo de nuevo.",
+        err_auth: "Clave API no válida o sin permiso: revisa GEMINI_API_KEY en .env.",
+        err_connection: "Problema de conexión: revisa la conexión a internet y vuelve a intentarlo.",
+        err_bad_answer: "El servicio de IA envió una respuesta inesperada. Inténtalo de nuevo.",
+        err_other: "Error inesperado del servicio de IA. Los detalles están en el registro del servidor.",
+        err_empty_text: "Escribe un texto, por favor.",
+        err_unknown_language: "Este idioma no está disponible.",
+        err_bad_language_pair: "Un lado debe ser darija y el otro, otro idioma.",
+        err_empty_audio: "La grabación está vacía. Inténtalo de nuevo.",
+        err_audio_too_long: "La grabación es demasiado larga. Que dure menos de 5 minutos.",
+        err_unsupported_audio: "Este formato de audio no es compatible.",
+        err_missing_key: "Falta GEMINI_API_KEY. Pon la clave en .env y reinicia el servidor.",
+        err_daily_limit: "Límite diario alcanzado: la app ya se ha usado bastante hoy. Mañana vuelve a funcionar.",
+        err_speak_limit: "Límite de lectura en voz alta alcanzado por hoy: la traducción sigue funcionando, pero sin sonido. Mañana vuelve a funcionar.",
+      },
+      it: {
+        autoplay: "Lettura automatica",
+        faceOpen: "⇅ Faccia a faccia", faceOpenTitle: "Faccia a faccia: appoggia il telefono sul tavolo",
+        languageTitle: "Lingua",
+        hint1: "Premi {flag} o 🇲🇦, parla e premi di nuovo per fermare.",
+        hint2: "La traduzione appare qui e viene letta ad alta voce.",
+        talk: "Parla", stop: "Stop", recording: "Registrazione…",
+        typePlaceholder: "…o scrivi qui", typeLangTitle: "Lingua del testo scritto", send: "Traduci",
+        replay: "Leggi ad alta voce", replayAgain: "Rileggi",
+        listening: "👂 Ascolto…", translating: "Traduzione…", loadingAudio: "⏳ Caricamento audio…",
+        tapToPlay: "🔊 tocca per ascoltare",
+        noTranslation: "(nessuna traduzione nella risposta)",
+        nothingUnderstood: "Non ho capito niente. Parla di nuovo, per favore.",
+        audioFailed: "Impossibile caricare l'audio. Il server è attivo?",
+        serverUnreachable: "Server non raggiungibile. È ancora attivo?",
+        serverError: "Errore del server (HTTP {status}).",
+        invalidRequest: "Richiesta non valida: ",
+        micNeedsHttps: "Il microfono funziona solo con http://localhost o https:// (non con un normale indirizzo http).",
+        micDenied: "Accesso al microfono negato. Consenti il microfono nelle impostazioni del browser e ricarica la pagina.",
+        micNotFound: "Nessun microfono trovato.",
+        micFailed: "Impossibile avviare il microfono: ",
+        faceTalk: "Parla",
+        faceHint: "Premi il pulsante e parla. La traduzione appare dall'altra parte.",
+        faceSwap: "⇅ Scambia", faceSwapTitle: "Scambia le lingue sopra e sotto",
+        faceClose: "✕ Chat", faceCloseTitle: "Torna alla chat",
+        err_overloaded: "Il servizio di IA è sovraccarico in questo momento. Riprova.",
+        err_rate_limited: "Limite raggiunto: aspetta un attimo e riprova.",
+        err_timeout: "Tempo scaduto: il servizio di IA ha impiegato troppo. Riprova.",
+        err_auth: "Chiave API non valida o senza autorizzazione: controlla GEMINI_API_KEY in .env.",
+        err_connection: "Problema di connessione: controlla la connessione internet e riprova.",
+        err_bad_answer: "Il servizio di IA ha inviato una risposta inattesa. Riprova.",
+        err_other: "Errore imprevisto del servizio di IA. I dettagli sono nel log del server.",
+        err_empty_text: "Scrivi un testo, per favore.",
+        err_unknown_language: "Questa lingua non è supportata.",
+        err_bad_language_pair: "Un lato deve essere il darija, l'altro un'altra lingua.",
+        err_empty_audio: "La registrazione è vuota. Riprova.",
+        err_audio_too_long: "La registrazione è troppo lunga. Resta sotto i 5 minuti.",
+        err_unsupported_audio: "Questo formato audio non è supportato.",
+        err_missing_key: "Manca GEMINI_API_KEY. Inserisci la chiave in .env e riavvia il server.",
+        err_daily_limit: "Limite giornaliero raggiunto: l'app è stata usata abbastanza oggi. Domani funziona di nuovo.",
+        err_speak_limit: "Limite di lettura ad alta voce raggiunto per oggi: la traduzione funziona ancora, ma senza audio. Domani funziona di nuovo.",
+      },
+      nl: {
+        autoplay: "Automatisch voorlezen",
+        faceOpen: "⇅ Tegenover", faceOpenTitle: "Tegenover elkaar: leg de telefoon plat op tafel",
+        languageTitle: "Taal",
+        hint1: "Druk op {flag} of 🇲🇦, spreek, en druk nog eens om te stoppen.",
+        hint2: "De vertaling verschijnt hier en wordt voorgelezen.",
+        talk: "Spreken", stop: "Stop", recording: "Opname loopt…",
+        typePlaceholder: "…of typ hier", typeLangTitle: "Taal van de getypte tekst", send: "Vertalen",
+        replay: "Voorlezen", replayAgain: "Opnieuw voorlezen",
+        listening: "👂 Luisteren…", translating: "Vertalen…", loadingAudio: "⏳ Audio laden…",
+        tapToPlay: "🔊 tik om af te spelen",
+        noTranslation: "(geen vertaling in het antwoord)",
+        nothingUnderstood: "Niets verstaan. Spreek alsjeblieft opnieuw.",
+        audioFailed: "Audio kon niet worden geladen. Draait de server?",
+        serverUnreachable: "Server niet bereikbaar. Draait hij nog?",
+        serverError: "Serverfout (HTTP {status}).",
+        invalidRequest: "Ongeldig verzoek: ",
+        micNeedsHttps: "De microfoon werkt alleen via http://localhost of https:// (niet via een gewoon http-adres).",
+        micDenied: "Toegang tot de microfoon geweigerd. Sta de microfoon toe in de browserinstellingen en laad de pagina opnieuw.",
+        micNotFound: "Geen microfoon gevonden.",
+        micFailed: "Microfoon kon niet worden gestart: ",
+        faceTalk: "Spreek",
+        faceHint: "Druk op de knop en spreek. De vertaling verschijnt aan de andere kant.",
+        faceSwap: "⇅ Wisselen", faceSwapTitle: "Talen boven en onder wisselen",
+        faceClose: "✕ Chat", faceCloseTitle: "Terug naar de chat",
+        err_overloaded: "De AI-dienst is nu overbelast. Probeer het opnieuw.",
+        err_rate_limited: "Limiet bereikt – wacht even en probeer het opnieuw.",
+        err_timeout: "Time-out – de AI-dienst deed er te lang over. Probeer het opnieuw.",
+        err_auth: "API-sleutel ongeldig of zonder toestemming – controleer GEMINI_API_KEY in .env.",
+        err_connection: "Verbindingsprobleem – controleer de internetverbinding en probeer het opnieuw.",
+        err_bad_answer: "De AI-dienst stuurde een onverwacht antwoord. Probeer het opnieuw.",
+        err_other: "Onverwachte fout bij de AI-dienst. Details staan in het serverlog.",
+        err_empty_text: "Typ alsjeblieft een tekst.",
+        err_unknown_language: "Deze taal wordt niet ondersteund.",
+        err_bad_language_pair: "Eén kant moet Darija zijn, de andere een andere taal.",
+        err_empty_audio: "De opname is leeg. Probeer het opnieuw.",
+        err_audio_too_long: "De opname is te lang. Blijf onder de 5 minuten.",
+        err_unsupported_audio: "Dit audioformaat wordt niet ondersteund.",
+        err_missing_key: "GEMINI_API_KEY ontbreekt. Zet de sleutel in .env en start de server opnieuw.",
+        err_daily_limit: "Daglimiet bereikt – de app is vandaag genoeg gebruikt. Morgen werkt hij weer.",
+        err_speak_limit: "Voorleeslimiet voor vandaag bereikt – vertalen werkt nog, alleen zonder geluid. Morgen werkt het weer.",
+      },
+    };
+
+    // The Darija speaker's own texts (their button, their half, their messages).
+    // Everything not listed here is shown in the chosen language.
+    const DARIJA_TEXT = {
+      talk: "Darija hdar", stop: "Wqef", faceTalk: "Hdar",
+      faceHint: "ضغط على الزر و هضر بالدارجة · dghet 3la l-bouton w hdar",
+      typePlaceholder: "…ola kteb hna",
+      nothingUnderstood: "Ma fhemtch. 3awd hdar 3afak.",
+      listening: "👂 Kansme3…", translating: "⏳ Kantarjem…", loadingAudio: "⏳ …",
+      tapToPlay: "🔊 dghet 3la 🔊",
+    };
+
+    // ------------------------------------------------------------------
+    // Languages and "sides"
+    //
+    // The page has two sides: "other" (the language chosen in the picker) and
+    // "ary" (Darija, always). Buttons, bubbles and halves belong to a side;
+    // the language codes sent to the backend come from the side.
+    // ------------------------------------------------------------------
+    const SIDES = ["other", "ary"];
+    const OPPOSITE = { other: "ary", ary: "other" };
+    let DARIJA = { code: "ary", native_name: "Darija", flag: "🇲🇦", direction: "rtl" };
+    const LANGUAGES = {};     // code -> language, filled from /api/languages
+    let otherLang = null;     // the chosen language (null until the list is loaded)
+
+    const langOf = (side) => (side === "ary" ? DARIJA : otherLang);
+    const labelOf = (lang) => lang.flag + " " + lang.native_name;
+
+    // A page text in the chosen language. Missing -> German -> `fallback`.
+    function t(key, vars = {}, fallback = key) {
+      const own = (otherLang && UI_TEXT[otherLang.code]) || {};
+      let text = own[key] ?? UI_TEXT[FALLBACK_LANGUAGE][key] ?? fallback;
+      for (const [name, value] of Object.entries(vars)) text = text.replaceAll("{" + name + "}", value);
+      return text;
+    }
+
+    // A message is a plain string, or {key, vars, fallback, extra} to be put
+    // into words. The Darija side gets its own text where one exists.
+    function msgText(side, msg) {
+      if (typeof msg === "string") return msg;
+      if (side === "ary" && DARIJA_TEXT[msg.key]) return DARIJA_TEXT[msg.key];
+      return t(msg.key, msg.vars, msg.fallback) + (msg.extra || "");
+    }
 
     const chat = document.getElementById("chat");
     const hint = document.getElementById("hint");
     const statusEl = document.getElementById("status");
-    const talkButtons = { de: document.getElementById("talk-de"), ary: document.getElementById("talk-ary") };
+    const picker = document.getElementById("lang-picker");
+    const talkButtons = { other: document.getElementById("talk-other"), ary: document.getElementById("talk-ary") };
     const autoplayBox = document.getElementById("autoplay");
     const typeLangBtn = document.getElementById("type-lang");
     const typeInput = document.getElementById("type-text");
@@ -234,7 +552,7 @@
 
     let busy = false;        // true while a turn is being transcribed/translated
     let recording = null;    // the running recording, or null
-    let typeLang = "de";     // language of the typed text
+    let typeSide = "other";  // side of the typed text
     let latestTurn = null;   // the newest turn (the face-to-face view shows only this one)
 
     // "Automatisch vorlesen" is remembered in this browser (if storage is allowed).
@@ -255,13 +573,19 @@
       statusEl.className = cssClass;
     }
 
-    // Turn an error answer from the backend into readable text.
+    // Turn an error answer from the backend into a message (see msgText).
+    // The backend sends {detail: {kind, message}}: the kind becomes a sentence in
+    // the chosen language, the English message is used if the page doesn't know the kind.
     function errorText(status, body) {
-      if (body && typeof body.detail === "string") return body.detail;
-      if (body && Array.isArray(body.detail)) {
-        return "Ungültige Anfrage: " + body.detail.map(d => `${d.loc.join(".")}: ${d.msg}`).join("; ");
+      const detail = body && body.detail;
+      if (detail && typeof detail.kind === "string") {
+        return { key: "err_" + detail.kind, fallback: detail.message || t("serverError", { status }) };
       }
-      return `Server-Fehler (HTTP ${status}). Details stehen im Server-Fenster.`;
+      if (typeof detail === "string") return detail;
+      if (Array.isArray(detail)) {
+        return { key: "invalidRequest", extra: detail.map(d => `${d.loc.join(".")}: ${d.msg}`).join("; ") };
+      }
+      return { key: "serverError", vars: { status } };
     }
 
     // Send a request and read the JSON answer. Returns {ok, status, body}.
@@ -278,51 +602,59 @@
 
     function setBusy(value) {
       busy = value;
-      for (const lang of ["de", "ary"]) {
+      const notReady = otherLang === null;   // the language list isn't loaded yet
+      for (const side of SIDES) {
         // While recording, only the recording button stays usable (to stop it)
-        const off = value || (recording !== null && recording.lang !== lang);
-        talkButtons[lang].disabled = off;
-        faceHalves[lang].talk.disabled = off;
+        const off = notReady || value || (recording !== null && recording.side !== side);
+        talkButtons[side].disabled = off;
+        faceHalves[side].talk.disabled = off;
       }
-      typeSend.disabled = value || recording !== null;
+      typeSend.disabled = notReady || value || recording !== null;
+      picker.disabled = notReady || value || recording !== null;   // no switching mid-turn
     }
 
     // ------------------------------------------------------------------
     // Conversation bubbles
     // ------------------------------------------------------------------
-    // A red bubble inside the conversation (no pop-ups).
-    function addErrorBubble(message) {
+    // A red bubble inside the conversation (no pop-ups). msg: see msgText.
+    // `side` = whose message it is (the Darija speaker gets theirs in Darija).
+    function addErrorBubble(msg, side = "other") {
       hint.remove();
       const div = document.createElement("div");
       div.className = "turn error";
-      div.textContent = "⚠️ " + message;
+      div.textContent = "⚠️ " + msgText(side, msg);
       chat.appendChild(div);
       scrollToEnd(div);
-      faceShowError(message);
+      faceShowError(msg);
     }
 
-    // Create a bubble for a new turn. Returns an object to fill it step by step.
-    function addTurn(sourceLang) {
+    // Create a bubble for a new turn, spoken/typed on `side`. Returns an object to fill it step by step.
+    function addTurn(side) {
       hint.remove();
+      const source = langOf(side);
+      const target = langOf(OPPOSITE[side]);
       const div = document.createElement("div");
-      div.className = "turn from-" + sourceLang;
+      div.className = "turn from-" + side;
       div.innerHTML = `
         <div class="who"></div>
         <div class="original"></div>
         <div class="translation"></div>
         <div class="latin"></div>
         <div class="turn-actions">
-          <button type="button" class="replay" title="Vorlesen" hidden>🔊</button>
+          <button type="button" class="replay" hidden>🔊</button>
           <span class="turn-status"></span>
         </div>`;
-      div.querySelector(".who").textContent = LABELS[sourceLang] + " → " + LABELS[OTHER[sourceLang]];
+      div.querySelector(".who").textContent = labelOf(source) + " → " + labelOf(target);
+      div.querySelector(".replay").title = t("replay");
       chat.appendChild(div);
       scrollToEnd(div);
 
       const turn = {
         div,
-        source: sourceLang,
-        target: OTHER[sourceLang],
+        side,                       // "other" or "ary": who spoke
+        targetSide: OPPOSITE[side],
+        source: source.code,        // language codes for the backend, fixed for this turn
+        target: target.code,
         text: "",          // the translation (what is read aloud)
         audioUrl: null,    // the audio, once loaded (replay without a new request)
         el: {
@@ -344,10 +676,13 @@
       return turn;
     }
 
-    function setTurnStatus(turn, text, cssClass = "") {
-      turn.el.status.textContent = text;
+    // msg: see msgText (null/"" clears the status).
+    function setTurnStatus(turn, msg, cssClass = "") {
+      turn.el.status.textContent = msg ? msgText("other", msg) : "";
       turn.el.status.className = "turn-status " + cssClass;
-      if (turn === latestTurn) faceSetStatusBoth(text, cssClass);
+      if (turn === latestTurn) {
+        for (const side of SIDES) faceSetStatus(side, msg ? msgText(side, msg) : "", cssClass);
+      }
     }
 
     function showOriginal(turn, text) {
@@ -358,10 +693,10 @@
 
     function showTranslation(turn, data) {
       turn.text = data.translated_text || "";
-      turn.el.translation.textContent = turn.text || "(keine Übersetzung in der Antwort)";
+      turn.el.translation.textContent = turn.text || t("noTranslation");
       turn.el.translation.classList.toggle("arabic", hasArabic(turn.text));
       // Darija: Latin spelling (Arabizi) below the Arabic script
-      turn.el.latin.textContent = turn.target === "ary" ? (data.transliteration || "") : "";
+      turn.el.latin.textContent = turn.targetSide === "ary" ? (data.transliteration || "") : "";
       turn.el.replay.hidden = !turn.text;
       scrollToEnd(turn.div);
       faceShowTranslation(turn, data);
@@ -393,7 +728,7 @@
       try {
         if (!turn.audioUrl) {
           turn.el.replay.disabled = true;
-          setTurnStatus(turn, "⏳ Lade Audio…");
+          setTurnStatus(turn, { key: "loadingAudio" });
           const response = await fetch(SPEAK_URL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -413,9 +748,9 @@
         await player.play();
       } catch (e) {
         if (e.name === "NotAllowedError") {
-          setTurnStatus(turn, "🔊 tippen zum Abspielen", "tap");   // the browser blocked auto-play
+          setTurnStatus(turn, { key: "tapToPlay" }, "tap");   // the browser blocked auto-play
         } else {
-          setTurnStatus(turn, "Audio konnte nicht geladen werden. Läuft der Server?", "error");
+          setTurnStatus(turn, { key: "audioFailed" }, "error");
         }
       } finally {
         turn.el.replay.disabled = false;
@@ -427,7 +762,7 @@
     // ------------------------------------------------------------------
     async function translateTurn(turn, text) {
       showOriginal(turn, text);
-      setTurnStatus(turn, "Übersetze…");
+      setTurnStatus(turn, { key: "translating" });
       const r = await callBackend(TRANSLATE_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -444,14 +779,14 @@
       if ((autoplayBox.checked || faceIsOpen()) && turn.text) await playTurn(turn);
     }
 
-    async function transcribeAndTranslate(lang, wavBlob) {
+    async function transcribeAndTranslate(side, wavBlob) {
       setBusy(true);
-      const turn = addTurn(lang);
-      setTurnStatus(turn, "👂 Höre zu…");
+      const turn = addTurn(side);
+      setTurnStatus(turn, { key: "listening" });
       try {
         const form = new FormData();
         form.append("audio", wavBlob, "recording.wav");
-        form.append("language", lang);
+        form.append("language", turn.source);
         const r = await callBackend(TRANSCRIBE_URL, { method: "POST", body: form });
         if (!r.ok) {
           turn.div.remove();
@@ -461,13 +796,13 @@
         const text = ((r.body && r.body.text) || "").trim();
         if (!text) {
           turn.div.remove();
-          addErrorBubble(lang === "de" ? "Nichts verstanden. Bitte nochmal sprechen." : "Ma fhemtch. 3awd hdar 3afak.");
+          addErrorBubble({ key: "nothingUnderstood" }, side);
           return;
         }
         await translateTurn(turn, text);
       } catch (e) {
         turn.div.remove();
-        addErrorBubble("Server nicht erreichbar. Läuft er noch?");
+        addErrorBubble({ key: "serverUnreachable" });
       } finally {
         setBusy(false);
       }
@@ -475,28 +810,35 @@
 
     async function sendTyped() {
       const text = typeInput.value.trim();
-      if (!text || busy || recording) return;
+      if (!text || busy || recording || !otherLang) return;
       unlockAudio();   // inside the tap/Enter: lets the auto-play work on iPhone
       typeInput.value = "";
       setBusy(true);
-      const turn = addTurn(typeLang);
+      const turn = addTurn(typeSide);
       try {
         await translateTurn(turn, text);
       } catch (e) {
         turn.div.remove();
-        addErrorBubble("Server nicht erreichbar. Läuft er noch?");
+        addErrorBubble({ key: "serverUnreachable" });
       } finally {
         setBusy(false);
       }
     }
 
+    // Show the typing field for the current typing side (flag, placeholder, direction).
+    function showTypeSide() {
+      const lang = langOf(typeSide);
+      typeLangBtn.textContent = lang ? lang.flag : "";
+      typeInput.placeholder = msgText(typeSide, { key: "typePlaceholder" });
+      // Darija may be typed in Arabic script or in Latin letters: let the browser decide.
+      typeInput.dir = lang && lang.direction === "rtl" ? "auto" : (lang ? lang.direction : "auto");
+    }
+
     typeSend.addEventListener("click", sendTyped);
     typeInput.addEventListener("keydown", (e) => { if (e.key === "Enter") sendTyped(); });
     typeLangBtn.addEventListener("click", () => {
-      typeLang = OTHER[typeLang];
-      typeLangBtn.textContent = typeLang === "de" ? "🇩🇪" : "🇲🇦";
-      typeInput.placeholder = typeLang === "de" ? "…oder hier tippen" : "…ola kteb hna";
-      typeInput.dir = typeLang === "ary" ? "auto" : "ltr";
+      typeSide = OPPOSITE[typeSide];
+      showTypeSide();
     });
 
     // ------------------------------------------------------------------
@@ -511,49 +853,34 @@
     const faceEl = document.getElementById("face");
     const faceBar = document.getElementById("face-bar");
     const FACE_HASH = "#gegenueber";
-    const FACE_TEXT = {
-      de:  { name: "🇩🇪 Deutsch", talk: "Sprich", stop: "Stopp",
-             hint: "Drück den Knopf und sprich Deutsch. Die Übersetzung erscheint auf der anderen Seite." },
-      ary: { name: "🇲🇦 Darija", talk: "Hdar", stop: "Wqef",
-             hint: "ضغط على الزر و هضر بالدارجة · dghet 3la l-bouton w hdar" },
-    };
-    // Progress messages shown on the Darija half in Darija instead of German.
-    const STATUS_IN_DARIJA = {
-      "👂 Höre zu…": "👂 Kansme3…",
-      "Übersetze…": "⏳ Kantarjem…",
-      "⏳ Lade Audio…": "⏳ …",
-      "🔊 tippen zum Abspielen": "🔊 dghet 3la 🔊",
-    };
 
-    // Build one half per language. Returns its parts, so we can fill them later.
-    function buildHalf(lang) {
+    // Build one half per side. Returns its parts, so we can fill them later.
+    function buildHalf(side) {
       const root = document.createElement("div");
-      root.className = "half lang-" + lang;
+      root.className = "half side-" + side;
       root.innerHTML = `
         <div class="half-head">
           <span class="half-lang"></span>
-          <button type="button" class="half-replay" title="Nochmal vorlesen" hidden>🔊</button>
+          <button type="button" class="half-replay" hidden>🔊</button>
         </div>
         <div class="half-text">
           <div class="half-main hint"></div>
           <div class="half-latin"></div>
         </div>
         <div class="half-status"></div>
-        <button type="button" class="half-talk"><span class="icon">🎤</span><span class="label"></span></button>`;
+        <button type="button" class="half-talk" disabled><span class="icon">🎤</span><span class="label"></span></button>`;
       const half = {
         root,
+        name: root.querySelector(".half-lang"),
         main: root.querySelector(".half-main"),
         latin: root.querySelector(".half-latin"),
         status: root.querySelector(".half-status"),
         replay: root.querySelector(".half-replay"),
         talk: root.querySelector(".half-talk"),
-        turnToReplay: null,   // the last turn translated INTO this language
+        turnToReplay: null,   // the last turn translated INTO this side's language
+        showsStartHint: true, // true until the first turn: the hint follows the language
       };
-      root.querySelector(".half-lang").textContent = FACE_TEXT[lang].name;
-      half.main.textContent = FACE_TEXT[lang].hint;
-      half.main.classList.toggle("arabic", hasArabic(FACE_TEXT[lang].hint));
-      half.talk.querySelector(".label").textContent = FACE_TEXT[lang].talk;
-      half.talk.addEventListener("click", () => onTalkTap(lang));
+      half.talk.addEventListener("click", () => onTalkTap(side));
       half.replay.addEventListener("click", () => {
         if (!half.turnToReplay) return;
         unlockAudio();            // inside the tap: allowed to play on iPhone
@@ -562,15 +889,36 @@
       return half;
     }
 
-    const faceHalves = { de: buildHalf("de"), ary: buildHalf("ary") };
+    const faceHalves = { other: buildHalf("other"), ary: buildHalf("ary") };
 
-    // Which language sits on the top (upside-down) half. Remembered in this browser.
-    let faceTopLang = "ary";
-    try { if (localStorage.getItem("faceTop") === "de") faceTopLang = "de"; } catch (e) {}
+    // Put the texts for the current language into a half.
+    function fillHalf(side) {
+      const half = faceHalves[side];
+      const lang = langOf(side);
+      half.root.lang = lang ? lang.code : "";
+      half.name.textContent = lang ? labelOf(lang) : "";
+      half.replay.title = t("replayAgain");
+      if (half.showsStartHint) {
+        const text = msgText(side, { key: "faceHint" });
+        half.main.textContent = text;
+        half.main.classList.toggle("arabic", hasArabic(text));
+      }
+      if (!(recording && recording.side === side)) {
+        half.talk.querySelector(".label").textContent = msgText(side, { key: "faceTalk" });
+      }
+    }
+
+    // Which side sits on the top (upside-down) half. Remembered in this browser.
+    // (Older versions saved a language code like "de": anything but "ary" = "other".)
+    let faceTopSide = "ary";
+    try {
+      const saved = localStorage.getItem("faceTop");
+      if (saved && saved !== "ary") faceTopSide = "other";
+    } catch (e) {}
 
     function placeHalves() {
-      const top = faceHalves[faceTopLang];
-      const bottom = faceHalves[OTHER[faceTopLang]];
+      const top = faceHalves[faceTopSide];
+      const bottom = faceHalves[OPPOSITE[faceTopSide]];
       top.root.classList.add("top"); top.root.classList.remove("bottom");
       bottom.root.classList.add("bottom"); bottom.root.classList.remove("top");
       faceEl.insertBefore(top.root, faceBar);   // top half, then the bar...
@@ -594,25 +942,21 @@
     document.getElementById("face-open").addEventListener("click", openFace);
     document.getElementById("face-close").addEventListener("click", closeFace);
     document.getElementById("face-swap").addEventListener("click", () => {
-      faceTopLang = OTHER[faceTopLang];
-      try { localStorage.setItem("faceTop", faceTopLang); } catch (e) {}
+      faceTopSide = OPPOSITE[faceTopSide];
+      try { localStorage.setItem("faceTop", faceTopSide); } catch (e) {}
       placeHalves();
     });
     window.addEventListener("hashchange", () => (location.hash === FACE_HASH ? openFace() : closeFace()));
     if (location.hash === FACE_HASH) openFace();
 
-    function faceSetStatus(lang, text, cssClass = "") {
-      const half = faceHalves[lang];
-      half.status.textContent = lang === "ary" ? (STATUS_IN_DARIJA[text] || text) : text;
+    function faceSetStatus(side, text, cssClass = "") {
+      const half = faceHalves[side];
+      half.status.textContent = text;
       half.status.className = "half-status " + cssClass;
     }
 
-    function faceSetStatusBoth(text, cssClass = "") {
-      faceSetStatus("de", text, cssClass);
-      faceSetStatus("ary", text, cssClass);
-    }
-
     function setHalfText(half, text, cssClass) {
+      half.showsStartHint = false;
       half.main.textContent = text;
       half.main.className = "half-main " + cssClass + (hasArabic(text) ? " arabic" : "");
       half.latin.textContent = "";
@@ -620,34 +964,103 @@
 
     // The speaker sees what was understood (small); the listener waits for the translation.
     function faceShowOriginal(turn, text) {
-      setHalfText(faceHalves[turn.source], text, "own");
-      setHalfText(faceHalves[turn.target], "…", "hint");
+      setHalfText(faceHalves[turn.side], text, "own");
+      setHalfText(faceHalves[turn.targetSide], "…", "hint");
     }
 
     // The listener sees the translation big (Darija: Arabic script + Latin below).
     function faceShowTranslation(turn, data) {
-      const half = faceHalves[turn.target];
+      const half = faceHalves[turn.targetSide];
       setHalfText(half, turn.text || "…", "");
-      half.latin.textContent = turn.target === "ary" ? (data.transliteration || "") : "";
+      half.latin.textContent = turn.targetSide === "ary" ? (data.transliteration || "") : "";
       half.turnToReplay = turn.text ? turn : null;
       half.replay.hidden = !turn.text;
-      faceHalves[turn.source].replay.hidden = !faceHalves[turn.source].turnToReplay;
+      faceHalves[turn.side].replay.hidden = !faceHalves[turn.side].turnToReplay;
     }
 
-    function faceShowError(message) {
-      faceSetStatusBoth("⚠️ " + message, "error");
+    function faceShowError(msg) {
+      for (const side of SIDES) faceSetStatus(side, "⚠️ " + msgText(side, msg), "error");
     }
 
-    // Show on both buttons (chat + face) that this language is recording, or not.
-    function showRecordingButtons(lang, isRecording) {
-      const button = talkButtons[lang];
+    // Show on both buttons (chat + face) that this side is recording, or not.
+    function showRecordingButtons(side, isRecording) {
+      const button = talkButtons[side];
       button.classList.toggle("recording", isRecording);
-      button.querySelector(".flag").textContent = isRecording ? "⏹" : (lang === "de" ? "🇩🇪" : "🇲🇦");
-      button.querySelector(".label").textContent = isRecording ? "Stopp" : BUTTON_TEXT[lang];
-      const faceTalk = faceHalves[lang].talk;
+      button.querySelector(".flag").textContent = isRecording ? "⏹" : langOf(side).flag;
+      button.querySelector(".label").textContent = msgText(side, { key: isRecording ? "stop" : "talk" });
+      const faceTalk = faceHalves[side].talk;
       faceTalk.classList.toggle("recording", isRecording);
       faceTalk.querySelector(".icon").textContent = isRecording ? "⏹" : "🎤";
-      faceTalk.querySelector(".label").textContent = isRecording ? FACE_TEXT[lang].stop : FACE_TEXT[lang].talk;
+      faceTalk.querySelector(".label").textContent = msgText(side, { key: isRecording ? "stop" : "faceTalk" });
+    }
+
+    // ------------------------------------------------------------------
+    // The language picker
+    // ------------------------------------------------------------------
+    // Show the whole page for the language with this code.
+    function applyLanguage(code) {
+      otherLang = LANGUAGES[code];
+      try { localStorage.setItem("language", code); } catch (e) {}
+
+      document.documentElement.lang = code;
+      document.title = "Darija ⇄ " + otherLang.native_name;
+      document.getElementById("title").textContent = "Darija ⇄ " + otherLang.native_name;
+      picker.value = code;
+      picker.title = t("languageTitle");
+      picker.setAttribute("aria-label", t("languageTitle"));
+      document.getElementById("autoplay-label").textContent = t("autoplay");
+      const faceOpenBtn = document.getElementById("face-open");
+      faceOpenBtn.textContent = t("faceOpen");
+      faceOpenBtn.title = t("faceOpenTitle");
+      document.getElementById("hint-1").textContent = t("hint1", { flag: otherLang.flag });
+      document.getElementById("hint-2").textContent = t("hint2");
+
+      // The talk button of the chosen language (Darija's button keeps its Darija text)
+      talkButtons.other.querySelector(".flag").textContent = otherLang.flag;
+      talkButtons.other.querySelector(".label").textContent = t("talk");
+      talkButtons.other.lang = code;
+      talkButtons.ary.lang = DARIJA.code;
+      typeLangBtn.title = t("typeLangTitle");
+      typeSend.title = t("send");
+      showTypeSide();
+
+      for (const side of SIDES) fillHalf(side);
+      const swap = document.getElementById("face-swap");
+      swap.textContent = t("faceSwap");
+      swap.title = t("faceSwapTitle");
+      const close = document.getElementById("face-close");
+      close.textContent = t("faceClose");
+      close.title = t("faceCloseTitle");
+    }
+
+    picker.addEventListener("change", () => applyLanguage(picker.value));
+
+    // Load the language list from the backend, then pick the language:
+    // the one saved in this browser, else the browser's own language, else the first.
+    async function loadLanguages() {
+      for (const side of SIDES) fillHalf(side);   // German texts while loading
+      showTypeSide();
+      try {
+        const r = await callBackend(LANGUAGES_URL, {});
+        if (!r.ok || !r.body) throw new Error("HTTP " + r.status);
+        DARIJA = r.body.darija;
+        for (const lang of r.body.languages) {
+          LANGUAGES[lang.code] = lang;
+          const option = document.createElement("option");
+          option.value = lang.code;
+          option.textContent = labelOf(lang);
+          picker.appendChild(option);
+        }
+      } catch (e) {
+        addErrorBubble({ key: "serverUnreachable" });
+        return;
+      }
+      let saved = null;
+      try { saved = localStorage.getItem("language"); } catch (e) {}
+      const browserLang = (navigator.language || "").slice(0, 2).toLowerCase();
+      const code = LANGUAGES[saved] ? saved : LANGUAGES[browserLang] ? browserLang : Object.keys(LANGUAGES)[0];
+      applyLanguage(code);
+      setBusy(false);   // the buttons work from now on
     }
 
     // ------------------------------------------------------------------
@@ -659,18 +1072,19 @@
     // starting audio things directly from a tap.
     // ------------------------------------------------------------------
     // Used by the chat buttons and the face-to-face buttons alike.
-    function onTalkTap(lang) {
+    function onTalkTap(side) {
+      if (!otherLang) return;
       unlockAudio();
-      if (recording && recording.lang === lang) stopRecording();
-      else if (!recording && !busy) startRecording(lang);
+      if (recording && recording.side === side) stopRecording();
+      else if (!recording && !busy) startRecording(side);
     }
-    for (const lang of ["de", "ary"]) {
-      talkButtons[lang].addEventListener("click", () => onTalkTap(lang));
+    for (const side of SIDES) {
+      talkButtons[side].addEventListener("click", () => onTalkTap(side));
     }
 
-    async function startRecording(lang) {
+    async function startRecording(side) {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        addErrorBubble("Das Mikrofon geht nur über http://localhost oder https:// (nicht über eine normale http-Adresse).");
+        addErrorBubble({ key: "micNeedsHttps" });
         return;
       }
       // Created inside the tap (iPhone), before "await"
@@ -678,7 +1092,7 @@
       const context = new AudioCtx();
       context.resume();
 
-      recording = { lang, context, starting: true };
+      recording = { side, context, starting: true };
       setBusy(false);  // updates which buttons are usable
       let stream;
       try {
@@ -691,11 +1105,11 @@
         recording = null;
         setBusy(false);
         if (e.name === "NotAllowedError" || e.name === "SecurityError") {
-          addErrorBubble("Mikrofon-Zugriff verweigert. Erlaube das Mikrofon in den Browser-Einstellungen und lade die Seite neu.");
+          addErrorBubble({ key: "micDenied" });
         } else if (e.name === "NotFoundError") {
-          addErrorBubble("Kein Mikrofon gefunden.");
+          addErrorBubble({ key: "micNotFound" });
         } else {
-          addErrorBubble("Mikrofon konnte nicht gestartet werden: " + e.message);
+          addErrorBubble({ key: "micFailed", extra: e.message });
         }
         return;
       }
@@ -710,11 +1124,11 @@
       processor.connect(context.destination);
 
       Object.assign(recording, { stream, processor, chunks, inputRate: context.sampleRate, startedAt: Date.now(), starting: false });
-      showRecordingButtons(lang, true);
+      showRecordingButtons(side, true);
       const showTime = () => {
         const seconds = Math.floor((Date.now() - recording.startedAt) / 1000);
-        setStatus(`🔴 ${LABELS[lang]}: Aufnahme läuft… ${seconds} s`, "recording");
-        faceSetStatus(lang, `🔴 ${seconds} s`, "recording");
+        setStatus(`🔴 ${labelOf(langOf(side))}: ${t("recording")} ${seconds} s`, "recording");
+        faceSetStatus(side, `🔴 ${seconds} s`, "recording");
         if (seconds >= MAX_RECORDING_SECONDS) stopRecording();
       };
       showTime();
@@ -730,13 +1144,15 @@
       rec.stream.getTracks().forEach(t => t.stop());  // turns the microphone off
       await rec.context.close();
 
-      showRecordingButtons(rec.lang, false);
+      showRecordingButtons(rec.side, false);
       setStatus("");
-      faceSetStatus(rec.lang, "");
+      faceSetStatus(rec.side, "");
 
       const wav = encodeWav(rec.chunks, rec.inputRate, WAV_SAMPLE_RATE);
-      await transcribeAndTranslate(rec.lang, wav);
+      await transcribeAndTranslate(rec.side, wav);
     }
+
+    loadLanguages();
 
     // Pack the recorded samples into a WAV file (16-bit, mono, outRate Hz).
     function encodeWav(chunks, inRate, outRate) {

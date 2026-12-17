@@ -1,9 +1,11 @@
-# Darija ⇄ Deutsch Translator
+# Darija Translator
 
-A personal web app that translates between German and Moroccan Darija,
-so family members who speak different languages can talk to each other.
+A personal web app that translates between Moroccan Darija and another language
+(German, French, English, Spanish, Italian or Dutch), so people who speak
+different languages can talk to each other.
 
-You speak German or Darija into the microphone (or type), and the app writes down
+Pick your language at the top of the page. Then you speak that language or Darija
+into the microphone (or type), and the app writes down
 what was said, translates it into the other language and reads the translation aloud.
 Speech-to-text, translation and text-to-speech all use Google Gemini.
 Darija is shown in Arabic script and in Latin letters (Arabizi).
@@ -81,7 +83,7 @@ Or press **F5** in VS Code to start it with the debugger.
 
 When you see `Uvicorn running on http://127.0.0.1:8000`, open your browser at:
 
-- <http://localhost:8000> — the page "Darija ⇄ Deutsch"
+- <http://localhost:8000> — the translator page
 - <http://localhost:8000/health> — should show `{"status":"ok"}`
 
 `--reload` restarts the server automatically when you change a code file.
@@ -92,13 +94,16 @@ When you see `Uvicorn running on http://127.0.0.1:8000`, open your browser at:
 
 On <http://localhost:8000> you see a conversation screen:
 
-- **Two big buttons:** 🇩🇪 **Deutsch sprechen** and 🇲🇦 **Darija hdar**. Press the
-  one for the language you speak, talk, and press it again (⏹ Stopp) to finish.
+- **Language picker** (top): choose the language that is not Darija, e.g.
+  🇫🇷 Français. The page's buttons and messages switch to that language, and the
+  browser remembers the choice.
+- **Two big buttons:** the chosen language (e.g. 🇫🇷 **Parler**) and 🇲🇦 **Darija hdar**.
+  Press the one for the language you speak, talk, and press it again (⏹) to finish.
   The browser asks for microphone permission the first time (allow it).
 - The app writes down what was said, translates it into the other language and
   shows it as a bubble in the conversation: the original small, the translation
   big. Darija is shown in Arabic script with the Latin spelling (Arabizi) below.
-- **Automatisch vorlesen** (top right): the translation is read aloud after each
+- **Read aloud automatically** (top right): the translation is read aloud after each
   turn. Each bubble also has a 🔊 button to replay it. Untick the box to save the
   text-to-speech quota.
 - **Typing instead of speaking:** the small field at the bottom. The flag button
@@ -176,6 +181,8 @@ backend/
   main.py          the web server (FastAPI) and its routes
   access.py        family password + daily limit (for the online version)
   config.py        settings read from .env
+  languages.py     the list of supported languages (add a language here)
+  errors.py        the error kinds the API sends to the page
   models.py        the request / result data shapes
   providers/       one module per AI provider, holding all its services
                    (base.py = the interfaces, gemini_provider.py = Gemini
