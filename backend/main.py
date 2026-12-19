@@ -292,6 +292,13 @@ def speak(
     if not languages.is_supported(request.language):
         raise api_error(400, ERROR_UNKNOWN_LANGUAGE)
 
+    # TODO (speed, issue #8): this is the slowest step of a turn.
+    # Measured on 2026-12-19, 6 turns with long sentences (median, range):
+    #   transcribe 3.5 s (3.0-4.3) | translate 3.6 s (2.4-4.5) | speak 10.0 s (6.6-19.9)
+    # So about 60 % of the waiting is here. We wait until Gemini has made the WHOLE
+    # audio file, and only then send it: the longer the text, the longer the silence.
+    # Ideas: stream the audio (start playing while the rest is still being made),
+    # read long texts sentence by sentence, or try a faster TTS model.
     start = time.perf_counter()
     try:
         result = synthesizer.synthesize(text, request.language)

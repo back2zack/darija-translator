@@ -566,6 +566,21 @@
     // ------------------------------------------------------------------
     // Small helpers
     // ------------------------------------------------------------------
+    // The "stop switch" for everything the app does in the background. Each task
+    // (transcribe, translate, load audio, play) keeps the signal it started with.
+    // stopEverything() aborts that signal, and the next task gets a fresh one.
+    let activity = new AbortController();
+
+    // Called when someone presses a talk button: be quiet and only listen.
+    // Note: a request that already reached the server is still finished there (and
+    // counts), but the page ignores the answer and doesn't send the next ones.
+    function stopEverything() {
+      activity.abort();
+      activity = new AbortController();
+      player.pause();
+      setBusy(false);
+    }
+
     const hasArabic = (text) => /[؀-ۿ]/.test(text);
 
     function setStatus(text, cssClass = "") {
@@ -593,6 +608,8 @@
       const response = await fetch(url, options);
       let body = null;
       try { body = await response.json(); } catch (e) { /* not JSON */ }
+      // Stopped while the answer was arriving: don't use half an answer.
+      if (options.signal && options.signal.aborted) throw new DOMException("Stopped", "AbortError");
       return { ok: response.ok, status: response.status, body };
     }
 
@@ -604,8 +621,9 @@
       busy = value;
       const notReady = otherLang === null;   // the language list isn't loaded yet
       for (const side of SIDES) {
-        // While recording, only the recording button stays usable (to stop it)
-        const off = notReady || value || (recording !== null && recording.side !== side);
+        // While recording, only the recording button stays usable (to stop it).
+        // While busy, both stay usable: pressing one stops the app (stopEverything).
+        const off = notReady || (recording !== null && recording.side !== side);
         talkButtons[side].disabled = off;
         faceHalves[side].talk.disabled = off;
       }
@@ -724,7 +742,8 @@
     }
 
     async function playTurn(turn) {
-      if (!turn.text) return;
+      if (!turn.text || recording) return;   // never play into a running recording
+      const signal = activity.signal;
       try {
         if (!turn.audioUrl) {
           turn.el.replay.disabled = true;
@@ -733,6 +752,7 @@
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text: turn.text, language: turn.target }),
+            signal,
           });
           if (!response.ok) {
             let body = null;
@@ -743,11 +763,14 @@
           // The answer is a sound file: keep it under a temporary local address
           turn.audioUrl = URL.createObjectURL(await response.blob());
         }
+        if (signal.aborted) { setTurnStatus(turn, ""); return; }
         setTurnStatus(turn, "");
         player.src = turn.audioUrl;
         await player.play();
       } catch (e) {
-        if (e.name === "NotAllowedError") {
+        if (signal.aborted) {
+          setTurnStatus(turn, "");   // stopped on purpose: not an error
+        } else if (e.name === "NotAllowedError") {
           setTurnStatus(turn, { key: "tapToPlay" }, "tap");   // the browser blocked auto-play
         } else {
           setTurnStatus(turn, { key: "audioFailed" }, "error");
@@ -760,13 +783,26 @@
     // ------------------------------------------------------------------
     // One turn: (audio ->) text -> translation -> bubble (-> read aloud)
     // ------------------------------------------------------------------
-    async function translateTurn(turn, text) {
+    // A turn failed or was stopped. Stopped: keep what was already understood,
+    // and remove the bubble only if it is still empty.
+    function endBrokenTurn(turn, signal) {
+      if (signal.aborted) {
+        setTurnStatus(turn, "");
+        if (!turn.el.original.textContent) turn.div.remove();
+        return;
+      }
+      turn.div.remove();
+      addErrorBubble({ key: "serverUnreachable" });
+    }
+
+    async function translateTurn(turn, text, signal) {
       showOriginal(turn, text);
       setTurnStatus(turn, { key: "translating" });
       const r = await callBackend(TRANSLATE_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text: text, source: turn.source, target: turn.target }),
+        signal,
       });
       if (!r.ok) {
         turn.div.remove();
@@ -779,7 +815,8 @@
       if ((autoplayBox.checked || faceIsOpen()) && turn.text) await playTurn(turn);
     }
 
-    async function transcribeAndTranslate(side, wavBlob) {
+    async function transcribeAndTranslate(side, wavBlob, signal) {
+      if (signal.aborted) return;   // talk was pressed again right after stop
       setBusy(true);
       const turn = addTurn(side);
       setTurnStatus(turn, { key: "listening" });
@@ -787,7 +824,7 @@
         const form = new FormData();
         form.append("audio", wavBlob, "recording.wav");
         form.append("language", turn.source);
-        const r = await callBackend(TRANSCRIBE_URL, { method: "POST", body: form });
+        const r = await callBackend(TRANSCRIBE_URL, { method: "POST", body: form, signal });
         if (!r.ok) {
           turn.div.remove();
           addErrorBubble(errorText(r.status, r.body));
@@ -799,12 +836,11 @@
           addErrorBubble({ key: "nothingUnderstood" }, side);
           return;
         }
-        await translateTurn(turn, text);
+        await translateTurn(turn, text, signal);
       } catch (e) {
-        turn.div.remove();
-        addErrorBubble({ key: "serverUnreachable" });
+        endBrokenTurn(turn, signal);
       } finally {
-        setBusy(false);
+        if (!signal.aborted) setBusy(false);   // a stopped turn must not unlock a newer one
       }
     }
 
@@ -814,14 +850,14 @@
       unlockAudio();   // inside the tap/Enter: lets the auto-play work on iPhone
       typeInput.value = "";
       setBusy(true);
+      const signal = activity.signal;
       const turn = addTurn(typeSide);
       try {
-        await translateTurn(turn, text);
+        await translateTurn(turn, text, signal);
       } catch (e) {
-        turn.div.remove();
-        addErrorBubble({ key: "serverUnreachable" });
+        endBrokenTurn(turn, signal);
       } finally {
-        setBusy(false);
+        if (!signal.aborted) setBusy(false);   // a stopped turn must not unlock a newer one
       }
     }
 
@@ -1074,9 +1110,14 @@
     // Used by the chat buttons and the face-to-face buttons alike.
     function onTalkTap(side) {
       if (!otherLang) return;
+      if (recording) {
+        unlockAudio();
+        if (recording.side === side) stopRecording();
+        return;
+      }
+      stopEverything();   // first be quiet, then listen
       unlockAudio();
-      if (recording && recording.side === side) stopRecording();
-      else if (!recording && !busy) startRecording(side);
+      startRecording(side);
     }
     for (const side of SIDES) {
       talkButtons[side].addEventListener("click", () => onTalkTap(side));
@@ -1139,6 +1180,7 @@
       const rec = recording;
       if (!rec || rec.starting) return;   // still waiting for the permission popup
       recording = null;
+      const signal = activity.signal;   // before any waiting, so a quick new tap stops this turn
       clearInterval(rec.timer);
       rec.processor.disconnect();
       rec.stream.getTracks().forEach(t => t.stop());  // turns the microphone off
@@ -1149,7 +1191,7 @@
       faceSetStatus(rec.side, "");
 
       const wav = encodeWav(rec.chunks, rec.inputRate, WAV_SAMPLE_RATE);
-      await transcribeAndTranslate(rec.side, wav);
+      await transcribeAndTranslate(rec.side, wav, signal);
     }
 
     loadLanguages();
