@@ -23,6 +23,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from backend.config import Config
+from backend.errors import ERROR_DAILY_LIMIT, ERROR_SPEAK_LIMIT, api_error
 
 log = logging.getLogger("uvicorn.error")
 
@@ -112,17 +113,11 @@ def count_daily_speak(counter: DailyCounter = Depends(get_speak_counter)) -> Non
     """Stop a text-to-speech request with 429 when today's speak limit is reached."""
     if not counter.allow():
         log.info("daily speak limit reached (%d today)", counter.limit)
-        raise HTTPException(
-            status_code=429,
-            detail="Vorlese-Limit für heute erreicht – übersetzen geht weiter, nur ohne Ton. Morgen geht es wieder.",
-        )
+        raise api_error(429, ERROR_SPEAK_LIMIT)  # the page shows it in the user's language
 
 
 def count_daily_request(counter: DailyCounter = Depends(get_daily_counter)) -> None:
     """Stop the request with 429 when today's limit is reached."""
     if not counter.allow():
         log.info("daily limit reached (%d requests today)", counter.limit)
-        raise HTTPException(
-            status_code=429,
-            detail="Tageslimit erreicht – die App ist heute genug benutzt worden. Morgen geht es wieder.",
-        )
+        raise api_error(429, ERROR_DAILY_LIMIT)

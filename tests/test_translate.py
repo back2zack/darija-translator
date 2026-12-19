@@ -75,13 +75,15 @@ def test_empty_text_returns_400(fake):
 
 
 def test_unknown_language_returns_400(fake):
-    response = client.post("/api/translate", json={"text": "Bonjour", "source": "fr", "target": "ary"})
+    response = client.post("/api/translate", json={"text": "Hallo", "source": "xx", "target": "ary"})
     assert response.status_code == 400
+    assert response.json()["detail"]["kind"] == "unknown_language"
 
 
 def test_same_language_returns_400(fake):
     response = client.post("/api/translate", json={"text": "Hallo", "source": "de", "target": "de"})
     assert response.status_code == 400
+    assert response.json()["detail"]["kind"] == "bad_language_pair"
 
 
 def test_translation_service_failure_returns_502():
@@ -91,29 +93,34 @@ def test_translation_service_failure_returns_502():
     finally:
         main.app.dependency_overrides.clear()
     assert response.status_code == 502
-    assert response.json()["detail"] == "Gemini ist gerade überlastet, bitte nochmal versuchen."
+    # The page gets the kind and shows it in the user's language; the message is a fallback.
+    assert response.json()["detail"] == {
+        "kind": "overloaded",
+        "message": "The AI service is busy right now. Please try again.",
+    }
 
 
 @pytest.mark.parametrize(
     "kind, words_in_message",
     [
-        (ERROR_OVERLOADED, "überlastet"),
+        (ERROR_OVERLOADED, "busy"),
         (ERROR_RATE_LIMITED, "Limit"),
-        (ERROR_TIMEOUT, "Zeitüberschreitung"),
-        (ERROR_AUTH, "API-Schlüssel"),
-        (ERROR_CONNECTION, "Verbindungsproblem"),
-        (ERROR_BAD_ANSWER, "unerwartete Antwort"),
-        (ERROR_OTHER, "Server-Fenster"),
+        (ERROR_TIMEOUT, "Timeout"),
+        (ERROR_AUTH, "API key"),
+        (ERROR_CONNECTION, "Connection"),
+        (ERROR_BAD_ANSWER, "unexpected answer"),
+        (ERROR_OTHER, "server log"),
     ],
 )
-def test_each_failure_kind_has_its_own_message(kind, words_in_message):
+def test_each_failure_kind_is_sent_with_a_message(kind, words_in_message):
     main.app.dependency_overrides[main.get_translator] = lambda: FailingTranslator(kind)
     try:
         response = client.post("/api/translate", json={"text": "Hallo", "source": "de", "target": "ary"})
     finally:
         main.app.dependency_overrides.clear()
     assert response.status_code == 502
-    assert words_in_message in response.json()["detail"]
+    assert response.json()["detail"]["kind"] == kind
+    assert words_in_message in response.json()["detail"]["message"]
 
 
 def test_failure_log_shows_cause_but_not_the_text(caplog):
@@ -140,4 +147,5 @@ def test_missing_api_key_returns_503(monkeypatch):
     finally:
         main.build_translator.cache_clear()
     assert response.status_code == 503
-    assert ".env" in response.json()["detail"]
+    assert response.json()["detail"]["kind"] == "missing_key"
+    assert ".env" in response.json()["detail"]["message"]
