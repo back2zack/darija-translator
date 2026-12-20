@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import access, main
-from backend.models import SpeechResult, TranslationResult
+from backend.models import TranslationResult
 from backend.providers.base import Synthesizer, Translator
 
 client = TestClient(main.app)
@@ -22,7 +22,7 @@ class FakeTranslator(Translator):
 
 class FakeSynthesizer(Synthesizer):
     def synthesize(self, text, language):
-        return SpeechResult(audio=b"RIFF fake wav", mime_type="audio/wav")
+        yield b"fake sound"
 
 
 class FakeConfig:

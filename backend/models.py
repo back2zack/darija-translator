@@ -27,10 +27,3 @@ class SpeakRequest(BaseModel):
 
     text: str
     language: str  # e.g. "fr" or "ary"
-
-
-class SpeechResult(BaseModel):
-    """What a synthesizer returns: a playable audio file, as raw bytes, and its type."""
-
-    audio: bytes
-    mime_type: str  # e.g. "audio/wav"

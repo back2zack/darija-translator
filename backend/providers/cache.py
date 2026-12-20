@@ -9,12 +9,13 @@ server restarts, which is fine: it's only a shortcut, never the only copy.
 """
 
 from collections import OrderedDict
+from collections.abc import Generator
+from contextlib import closing
 
-from backend.models import SpeechResult
 from backend.providers.base import Synthesizer
 
 # Limits, so the cache never eats all the memory. A short sentence is ~100-200 KB
-# of WAV, so 200 entries or 50 MB is plenty for a family conversation.
+# of audio, so 200 entries or 50 MB is plenty for a family conversation.
 MAX_ENTRIES = 200
 MAX_BYTES = 50 * 1024 * 1024
 
@@ -33,28 +34,35 @@ class CachedSynthesizer(Synthesizer):
         self.max_entries = max_entries
         self.max_bytes = max_bytes
         # OrderedDict remembers the order: the oldest (least recently used) entry is first.
-        self.entries: OrderedDict[tuple, SpeechResult] = OrderedDict()
+        self.entries: OrderedDict[tuple, bytes] = OrderedDict()
         self.total_bytes = 0
         self.hits = 0  # how many calls were answered from the cache (shown in the log)
 
-    def synthesize(self, text: str, language: str) -> SpeechResult:
+    def synthesize(self, text: str, language: str) -> Generator[bytes]:
         key = (text, language, self.settings)
         if key in self.entries:
             self.entries.move_to_end(key)  # used again -> now the newest
             self.hits += 1
-            return self.entries[key]
+            yield self.entries[key]  # everything is here already: one big piece
+            return
 
-        # Not saved yet: ask the real provider. An error is raised as usual and
-        # nothing is saved, so the next try asks the provider again.
-        result = self.inner.synthesize(text, language)
-        if len(result.audio) <= self.max_bytes:
-            self.entries[key] = result
-            self.total_bytes += len(result.audio)
+        # Not saved yet: ask the real provider, pass each piece on at once, and keep a copy.
+        pieces = []
+        with closing(self.inner.synthesize(text, language)) as provider_pieces:
+            for piece in provider_pieces:
+                pieces.append(piece)
+                yield piece
+
+        # We only get here when ALL pieces arrived. After an error, or when the page
+        # stopped listening, nothing is saved, so the next try asks the provider again.
+        audio = b"".join(pieces)
+        if len(audio) <= self.max_bytes and key not in self.entries:
+            self.entries[key] = audio
+            self.total_bytes += len(audio)
             self._shrink()
-        return result
 
     def _shrink(self) -> None:
         """Remove the oldest entries until both limits are respected."""
         while len(self.entries) > self.max_entries or self.total_bytes > self.max_bytes:
             _, oldest = self.entries.popitem(last=False)
-            self.total_bytes -= len(oldest.audio)
+            self.total_bytes -= len(oldest)

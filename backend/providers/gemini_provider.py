@@ -6,10 +6,10 @@ One file per provider: it holds every service Gemini does for us
 """
 
 import base64
-import io
 import time
-import wave
+from collections.abc import Generator
 
+import httpx
 from pydantic import ValidationError
 from google import genai
 from google.genai import types
@@ -26,7 +26,7 @@ from google.genai._interactions import APIError as GeminiAPIError
 
 from backend.config import Config
 from backend.languages import english_name, partner_of_darija
-from backend.models import SpeechResult, TranscriptionResult, TranslateRequest, TranslationResult
+from backend.models import TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
     ERROR_AUTH,
     ERROR_BAD_ANSWER,
@@ -35,6 +35,7 @@ from backend.providers.base import (
     ERROR_OVERLOADED,
     ERROR_RATE_LIMITED,
     ERROR_TIMEOUT,
+    SPEECH_SAMPLE_RATE,
     ProviderError,
     SynthesisError,
     Synthesizer,
@@ -315,8 +316,10 @@ class GeminiTranscriber(Transcriber):
 
 
 # --- Text-to-speech ----------------------------------------------------------------
-# Max seconds for one TTS try, and for all tries together. Reading aloud is slower
-# than translating: a short sentence takes ~3-5 s, a paragraph longer (see the report).
+# The audio is streamed: Gemini sends it in small pieces while it's still making the rest.
+# GEMINI_TTS_TIMEOUT_SECONDS = the longest silence we accept, for the start and between
+# two pieces (not for the whole audio: a long text may take longer in total).
+# GEMINI_TTS_TOTAL_SECONDS = the limit for starting, all tries together.
 GEMINI_TTS_TIMEOUT_SECONDS = 30
 GEMINI_TTS_TOTAL_SECONDS = 40
 
@@ -339,13 +342,14 @@ class GeminiSynthesizer(Synthesizer):
             ),
         )
 
-    def synthesize(self, text: str, language: str) -> SpeechResult:
-        """Send the text to a Gemini TTS model and return the spoken audio (WAV)."""
+    def synthesize(self, text: str, language: str) -> Generator[bytes]:
+        """Send the text to a Gemini TTS model and hand over the audio piece by piece."""
         # Read the style on every call, so it can be tuned without restarting the server.
         # The general style file has a {language} placeholder; Darija's own file has none.
         style = fill_language(self.style_files[language].read_text(encoding="utf-8"), language).strip()
 
-        interaction = call_gemini(
+        # call_gemini only covers the START of the answer (with its retries).
+        stream = call_gemini(
             self.client,
             self.api_key,
             SynthesisError,
@@ -365,43 +369,53 @@ class GeminiSynthesizer(Synthesizer):
                     ],
                 }
             ],
-            # Audio in the model's default format: the 3.8 models send a complete WAV
-            # file, older ones (3.1) send raw PCM ("audio/l16"), which we wrap below.
             response_format={"type": "audio"},
             generation_config={"speech_config": [{"voice": self.voice}]},
+            stream=True,  # send events while working, not one big answer at the end
         )
 
-        audio_block = interaction.output_audio  # the last audio part of the answer
-        if audio_block is None or not audio_block.data:
+        got_audio = False
+        completed = False
+        try:
+            for event in stream:
+                if event.event_type == "step.delta" and event.delta.type == "audio":
+                    piece = self._decode_piece(event.delta)
+                    if piece:
+                        got_audio = True
+                        yield piece  # hand it over now; continue here for the next one
+                elif event.event_type == "interaction.completed":
+                    completed = True
+                elif event.event_type == "error":
+                    code = event.error.code if event.error else None
+                    raise SynthesisError(f"Gemini sent an error event: {code or 'no code'}")
+        # Errors while the pieces arrive happen in the loop above, not in call_gemini.
+        except GeminiAPIError as e:
+            kind, description = classify_gemini_error(e, self.api_key)
+            raise SynthesisError(description, kind=kind) from e
+        except httpx.TimeoutException as e:
+            raise SynthesisError(f"stream stopped: {type(e).__name__}", kind=ERROR_TIMEOUT) from e
+        except httpx.HTTPError as e:
+            raise SynthesisError(f"stream broke: {type(e).__name__}", kind=ERROR_CONNECTION) from e
+        finally:
+            stream.close()  # also runs when the page stops listening halfway
+
+        if not got_audio:
             raise SynthesisError("answer contained no audio", kind=ERROR_BAD_ANSWER)
-        audio = base64.b64decode(audio_block.data)  # base64 text -> real bytes
-        mime_type = (audio_block.mime_type or "").lower()
+        if not completed:  # cut off without an error: never treat it as the whole audio
+            raise SynthesisError("stream ended too early", kind=ERROR_CONNECTION)
 
-        if audio[:4] == b"RIFF":  # every WAV file starts with these 4 letters
-            return SpeechResult(audio=audio, mime_type="audio/wav")
-        if mime_type.startswith("audio/l16"):  # raw PCM: add a WAV header
-            return SpeechResult(audio=pcm_to_wav(audio, mime_type), mime_type="audio/wav")
-        raise SynthesisError(f"unexpected audio format: {mime_type or 'unknown'}", kind=ERROR_BAD_ANSWER)
-
-
-def pcm_to_wav(pcm: bytes, mime_type: str = "audio/l16") -> bytes:
-    """Wrap raw 16-bit PCM samples in a WAV header, so a browser can play them.
-
-    PCM = just the numbers of the sound wave, nothing else. A WAV file is the same
-    numbers plus a 44-byte header that says how to read them: samples per second
-    (sample rate), number of channels, and bits per sample.
-    The mime type tells us the values, e.g. "audio/l16; rate=24000; channels=1".
-    """
-    settings = dict(
-        part.strip().split("=", 1) for part in mime_type.split(";")[1:] if "=" in part
-    )
-    rate = int(settings.get("rate", 24000))  # Gemini TTS default: 24 kHz
-    channels = int(settings.get("channels", 1))  # mono
-
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as wav_file:  # Python's built-in WAV writer
-        wav_file.setnchannels(channels)
-        wav_file.setsampwidth(2)  # 16 bit = 2 bytes per sample
-        wav_file.setframerate(rate)
-        wav_file.writeframes(pcm)
-    return buffer.getvalue()
+    @staticmethod
+    def _decode_piece(delta) -> bytes:
+        """Turn one audio part of the answer into raw PCM bytes, or refuse its format."""
+        mime_type = (delta.mime_type or "").lower()
+        if (
+            not mime_type.startswith("audio/l16")
+            or (delta.sample_rate or SPEECH_SAMPLE_RATE) != SPEECH_SAMPLE_RATE
+            or (delta.channels or 1) != 1
+        ):
+            raise SynthesisError(
+                f"unexpected audio format: {mime_type or 'unknown'}, "
+                f"{delta.sample_rate} Hz, {delta.channels} channels",
+                kind=ERROR_BAD_ANSWER,
+            )
+        return base64.b64decode(delta.data or "")  # base64 text -> real bytes
