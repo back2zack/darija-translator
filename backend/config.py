@@ -43,6 +43,9 @@ class Config:
             )
         self.transcribe_prompt_file = transcribe_prompt_file
 
+        # Database (see backend/db.py): the Postgres connection string from Supabase.
+        self.database_url = os.environ.get("DATABASE_URL", "")
+
         # Access (see backend/access.py). Empty password = no password (local use).
         self.family_password = os.environ.get("FAMILY_PASSWORD", "")
         self.daily_request_limit = int(os.environ.get("DAILY_REQUEST_LIMIT") or 300)
