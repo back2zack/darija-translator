@@ -8,11 +8,13 @@ Run it from the project folder with:
 
 import logging
 import time
+from collections.abc import Generator
 from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse, StreamingResponse
 
 from backend.access import count_daily_request, count_daily_speak, require_family_password
 from backend import languages
@@ -29,6 +31,8 @@ from backend.errors import (
 )
 from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import (
+    ERROR_BAD_ANSWER,
+    SPEECH_MIME_TYPE,
     ProviderError,
     SynthesisError,
     Synthesizer,
@@ -280,34 +284,79 @@ def get_synthesizer() -> Synthesizer:
     return build_synthesizer()
 
 
+class SpeechResponse(StreamingResponse):
+    """A StreamingResponse that closes the audio as soon as nobody listens anymore.
+
+    When the page cancels (someone pressed talk), the normal StreamingResponse just
+    drops the generator without closing it, and Gemini would keep sending audio.
+    """
+
+    def __init__(self, pieces: Generator[bytes], **options):
+        super().__init__(pieces, **options)
+        self.pieces = pieces
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await run_in_threadpool(self.pieces.close)  # does nothing if it's already done
+
+
+def send_speech(first_piece: bytes, pieces: Generator[bytes], start: float) -> Generator[bytes]:
+    """Pass the audio on to the page, piece by piece, and log how it ended."""
+    first_seconds = time.perf_counter() - start
+    size = 0
+    result = "stopped by the page"  # stays like this if nobody listens until the end
+    try:
+        yield first_piece
+        size += len(first_piece)
+        for piece in pieces:
+            yield piece
+            size += len(piece)
+        result = "ok"
+    except SynthesisError as e:
+        result = f"broke off: {e.kind} – {e}"
+        # Too late for an error message: the page already got "200 OK" and some sound.
+        # An exception here cuts the connection, and the page notices that.
+        # ("from None" keeps the provider's details out of the server's error print.)
+        raise RuntimeError("the audio stream broke off") from None
+    finally:
+        pieces.close()  # tell the provider to stop, if it isn't done yet
+        log.info(
+            "speak: first sound %.1f s, all %.1f s (%s, %d KB audio)",
+            first_seconds,
+            time.perf_counter() - start,
+            result,
+            size // 1024,
+        )
+
+
 @app.post("/api/speak", dependencies=SPEAK_CHECKS)
 def speak(
     request: SpeakRequest,
     synthesizer: Synthesizer = Depends(get_synthesizer),
-) -> Response:
-    """Read a text aloud: returns an audio file (not JSON) that the page plays."""
+) -> SpeechResponse:
+    """Read a text aloud: sends raw audio (not JSON) while it's still being made.
+
+    Speed (issue #8): waiting for the complete audio took 6.6-19.9 s for long sentences
+    (2026-12-19). The first piece is here after about 2 s, however long the text is.
+    """
     text = request.text.strip()
     if not text:
         raise api_error(400, ERROR_EMPTY_TEXT)
     if not languages.is_supported(request.language):
         raise api_error(400, ERROR_UNKNOWN_LANGUAGE)
 
-    # TODO (speed, issue #8): this is the slowest step of a turn.
-    # Measured on 2026-12-19, 6 turns with long sentences (median, range):
-    #   transcribe 3.5 s (3.0-4.3) | translate 3.6 s (2.4-4.5) | speak 10.0 s (6.6-19.9)
-    # So about 60 % of the waiting is here. We wait until Gemini has made the WHOLE
-    # audio file, and only then send it: the longer the text, the longer the silence.
-    # Ideas: stream the audio (start playing while the rest is still being made),
-    # read long texts sentence by sentence, or try a faster TTS model.
     start = time.perf_counter()
+    pieces = synthesizer.synthesize(text, request.language)
     try:
-        result = synthesizer.synthesize(text, request.language)
+        # Wait for the first piece BEFORE answering: until then we can still send a
+        # proper error message. Afterwards we can only cut the connection.
+        first_piece = next(pieces, None)
+        if first_piece is None:
+            raise SynthesisError("no audio", kind=ERROR_BAD_ANSWER)
     except SynthesisError as e:
         raise provider_failure("speak", e, time.perf_counter() - start)
-    log.info(
-        "speak: %.1f s (ok, %d KB audio)",
-        time.perf_counter() - start,
-        len(result.audio) // 1024,
+    return SpeechResponse(
+        send_speech(first_piece, pieces, start), media_type=SPEECH_MIME_TYPE
     )
-    # Response = send raw bytes; media_type tells the browser it's a sound file.
-    return Response(content=result.audio, media_type=result.mime_type)

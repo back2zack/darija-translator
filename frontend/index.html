@@ -577,7 +577,7 @@
     function stopEverything() {
       activity.abort();
       activity = new AbortController();
-      player.pause();
+      stopSpeech();
       setBusy(false);
     }
 
@@ -728,10 +728,30 @@
     // tiny silent sound on the same player. That "unlocks" the player, and
     // later play() calls on it are allowed.
     // ------------------------------------------------------------------
-    const player = new Audio();
+    const player = new Audio();   // plays complete audio (replay)
     let silentUrl = null;
 
+    // The first time a sentence is read, we play it while it's still arriving.
+    // The server sends raw sound (see SPEECH_SAMPLE_RATE in backend/providers/base.py):
+    // 16-bit numbers, 24000 per second. <audio> can't play that, so `speaker` does.
+    const SPEECH_RATE = 24000;
+    const START_BUFFER_SECONDS = 0.3;   // small head start, so a late piece makes no gap
+    let speaker = null;                 // an AudioContext, created inside the first tap
+    let speech = new AbortController(); // stop switch for what is being read aloud right now
+
+    function stopSpeech() {
+      speech.abort();   // stops the download and all pieces already handed to `speaker`
+      player.pause();
+    }
+
     function unlockAudio() {
+      try {
+        if (!speaker) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          speaker = new AudioCtx({ sampleRate: SPEECH_RATE });
+        }
+        speaker.resume();
+      } catch (e) { /* old browser: playTurn waits for the complete audio instead */ }
       try {
         if (!silentUrl) silentUrl = URL.createObjectURL(encodeWav([new Float32Array(1600)], 16000, 16000));
         if (!player.paused) return;   // something is playing: already unlocked
@@ -741,12 +761,68 @@
       } catch (e) { /* old browser: nothing to unlock */ }
     }
 
+    // Read the audio answer piece by piece and play each piece right after the one
+    // before. Calls onFirstSound once. Returns all samples (for the replay) and
+    // whether they were played. If `speaker` isn't allowed to play, it only collects.
+    async function playWhileLoading(response, signal, onFirstSound) {
+      const canPlay = speaker !== null && speaker.state === "running";
+      const reader = response.body.getReader();
+      const samples = [];
+      const playing = new Set();
+      let endsAt = 0;        // when the last piece handed over will be finished
+      let oddByte = null;    // a number is 2 bytes; the network may cut it in half
+
+      const stopPlaying = () => { for (const node of playing) node.stop(); };
+      signal.addEventListener("abort", stopPlaying);
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (signal.aborted) throw new DOMException("Stopped", "AbortError");
+
+        // Bytes -> 16-bit numbers -> values between -1 and 1 (what Web Audio wants)
+        let bytes = value;
+        if (oddByte !== null) {
+          bytes = new Uint8Array(value.length + 1);
+          bytes[0] = oddByte;
+          bytes.set(value, 1);
+        }
+        const count = Math.floor(bytes.length / 2);
+        oddByte = bytes.length % 2 ? bytes[bytes.length - 1] : null;
+        if (count === 0) continue;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, count * 2);
+        const piece = new Float32Array(count);
+        for (let i = 0; i < count; i++) piece[i] = view.getInt16(i * 2, true) / 0x8000;
+        samples.push(piece);
+
+        if (canPlay) {
+          const buffer = speaker.createBuffer(1, count, SPEECH_RATE);
+          buffer.getChannelData(0).set(piece);
+          const node = speaker.createBufferSource();
+          node.buffer = buffer;
+          node.connect(speaker.destination);
+          node.onended = () => playing.delete(node);
+          // First piece, or the pieces came too slowly: (re)start with a small head start
+          if (endsAt < speaker.currentTime) endsAt = speaker.currentTime + START_BUFFER_SECONDS;
+          node.start(endsAt);
+          endsAt += buffer.duration;
+          playing.add(node);
+          if (samples.length === 1) onFirstSound();
+        }
+      }
+      return { samples, played: canPlay };
+    }
+
     async function playTurn(turn) {
       if (!turn.text || recording) return;   // never play into a running recording
-      const signal = activity.signal;
+      if (turn.loading) return;              // already on its way: don't ask twice
+      stopSpeech();                          // only one voice at a time
+      speech = new AbortController();
+      const signal = speech.signal;
       try {
         if (!turn.audioUrl) {
-          turn.el.replay.disabled = true;
+          turn.loading = true;
+          turn.el.replay.disabled = true;    // until the complete audio is here
           setTurnStatus(turn, { key: "loadingAudio" });
           const response = await fetch(SPEAK_URL, {
             method: "POST",
@@ -757,11 +833,14 @@
           if (!response.ok) {
             let body = null;
             try { body = await response.json(); } catch (e) { /* not JSON */ }
+            if (signal.aborted) { setTurnStatus(turn, ""); return; }
             setTurnStatus(turn, errorText(response.status, body), "error");
             return;
           }
-          // The answer is a sound file: keep it under a temporary local address
-          turn.audioUrl = URL.createObjectURL(await response.blob());
+          const audio = await playWhileLoading(response, signal, () => setTurnStatus(turn, ""));
+          // Complete: keep it as a sound file under a temporary local address, for 🔊
+          turn.audioUrl = URL.createObjectURL(encodeWav(audio.samples, SPEECH_RATE, SPEECH_RATE));
+          if (audio.played) return;
         }
         if (signal.aborted) { setTurnStatus(turn, ""); return; }
         setTurnStatus(turn, "");
@@ -776,6 +855,7 @@
           setTurnStatus(turn, { key: "audioFailed" }, "error");
         }
       } finally {
+        turn.loading = false;
         turn.el.replay.disabled = false;
       }
     }

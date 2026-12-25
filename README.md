@@ -126,7 +126,7 @@ and `backend/resources/gemini_tts_style_de.txt` / `gemini_tts_style_ary.txt`
 
 The server window shows how long each Gemini call took, e.g.
 `INFO: transcribe: 3.1 s (ok, 224 KB audio)`, `INFO: translate: 2.4 s (ok)` and
-`INFO: speak: 4.0 s (ok, 180 KB audio)`.
+`INFO: speak: first sound 1.8 s, all 4.0 s (ok, 180 KB audio)`.
 
 ## Use it online (Render)
 

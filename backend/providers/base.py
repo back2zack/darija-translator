@@ -7,7 +7,8 @@ One interface per AI task, so each task can use (and compare) its own providers:
 """
 
 from abc import ABC, abstractmethod
-from backend.models import SpeechResult, TranscriptionResult, TranslationResult, TranslateRequest
+from collections.abc import Generator
+from backend.models import TranscriptionResult, TranslationResult, TranslateRequest
 
 # What kind of failure happened. Every provider sorts its own errors into these
 # kinds, so main.py can show the right message without knowing the provider.
@@ -76,14 +77,25 @@ class SynthesisError(ProviderError):
     pass
 
 
+# The one audio format every synthesizer hands over: raw PCM, 16 bit, mono, with
+# 24,000 samples per second. PCM = just the numbers of the sound wave, no file header.
+# The page (SPEECH_RATE in frontend/index.html) relies on exactly this format.
+SPEECH_SAMPLE_RATE = 24000
+SPEECH_MIME_TYPE = f"audio/L16;rate={SPEECH_SAMPLE_RATE};channels=1"
+
+
 class Synthesizer(ABC):
     """The interface every text-to-speech provider must implement."""
 
     @abstractmethod
-    def synthesize(self, text: str, language: str) -> SpeechResult:
-        """Read `text` aloud and return the audio.
+    def synthesize(self, text: str, language: str) -> Generator[bytes]:
+        """Read `text` aloud, handing over the audio piece by piece (a generator).
 
         text:      what to say (e.g. French text, or Darija in Arabic script)
         language:  the language of the text, e.g. "fr" or "ary"
+
+        Each piece is raw PCM (see SPEECH_SAMPLE_RATE). It raises SynthesisError if
+        it fails, also when that happens after some pieces were already handed over.
+        Whoever stops listening early must call close() on it, so the provider stops too.
         """
         pass

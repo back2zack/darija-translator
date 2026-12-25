@@ -10,9 +10,11 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import languages, main
-from backend.models import SpeechResult, TranscriptionResult, TranslateRequest, TranslationResult
+from backend.models import TranscriptionResult, TranslateRequest, TranslationResult
 from backend.providers.base import Synthesizer, Transcriber, Translator
 from backend.providers.gemini_provider import GeminiSynthesizer, GeminiTranscriber, GeminiTranslator
+from tests.test_gemini_synthesizer import END, FakeStream, sound
+from tests.test_gemini_synthesizer import FakeInteractions as FakeSpeechInteractions
 
 client = TestClient(main.app)
 OTHER_CODES = list(languages.OTHER_LANGUAGES)
@@ -43,9 +45,9 @@ class FakeSynthesizer(Synthesizer):
     def __init__(self):
         self.languages = []
 
-    def synthesize(self, text: str, language: str) -> SpeechResult:
+    def synthesize(self, text: str, language: str):
         self.languages.append(language)
-        return SpeechResult(audio=b"RIFF", mime_type="audio/wav")
+        yield b"fake sound"
 
 
 @pytest.fixture
@@ -135,14 +137,13 @@ def test_unknown_code_returns_400(fakes):
 class FakeInteractions:
     """Stands in for the Gemini client and remembers every request."""
 
-    def __init__(self, answer=None, audio=None):
+    def __init__(self, answer=None):
         self.answer = answer
-        self.audio = audio
         self.requests = []
 
     def create(self, timeout, **request):
         self.requests.append(request)
-        return SimpleNamespace(output_text=json.dumps(self.answer), output_audio=self.audio)
+        return SimpleNamespace(output_text=json.dumps(self.answer))
 
 
 def test_translator_prompt_names_the_other_language(tmp_path):
@@ -184,11 +185,10 @@ def test_tts_style_names_the_language(tmp_path):
         tts_style_files={"it": general},
     )
     synthesizer = GeminiSynthesizer(config)
-    audio = SimpleNamespace(data="UklGRg==", mime_type="audio/wav")  # base64 of b"RIFF"
-    fake = FakeInteractions(audio=audio)
+    fake = FakeSpeechInteractions(FakeStream([sound(b"aa"), END]))
     synthesizer.client = SimpleNamespace(interactions=fake)
 
-    synthesizer.synthesize("Ciao", "it")
+    list(synthesizer.synthesize("Ciao", "it"))
 
     style = fake.requests[0]["input"][0]["content"][0]["annotations"][0]["style"]
     assert style == "speak natural Italian"
