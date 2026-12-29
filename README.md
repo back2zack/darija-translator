@@ -92,24 +92,30 @@ When you see `Uvicorn running on http://127.0.0.1:8000`, open your browser at:
 
 ## Translate
 
-On <http://localhost:8000> you see a conversation screen:
+On <http://localhost:8000> you see three views: **Talk**, **Face to face** and **Phrases**.
 
 - **Language picker** (top): choose the language that is not Darija, e.g.
-  🇫🇷 Français. The page's buttons and messages switch to that language, and the
+  Français. The page's buttons and messages switch to that language, and the
   browser remembers the choice.
-- **Two big buttons:** the chosen language (e.g. 🇫🇷 **Parler**) and 🇲🇦 **Darija hdar**.
-  Press the one for the language you speak, talk, and press it again (⏹) to finish.
+- **Two big buttons:** blue is always the chosen language, yellow is always Darija
+  (الدارجة). Press the one for the language you speak, talk, and press it again to finish.
   The browser asks for microphone permission the first time (allow it).
 - The app writes down what was said, translates it into the other language and
-  shows it as a bubble in the conversation: the original small, the translation
-  big. Darija is shown in Arabic script with the Latin spelling (Arabizi) below.
-- **Read aloud automatically** (top right): the translation is read aloud after each
-  turn. Each bubble also has a 🔊 button to replay it. Untick the box to save the
+  shows it as a large card: the original small, the translation big. Darija is shown
+  in Arabic script with the Latin spelling (Arabizi) below. Older turns stay above it
+  (on a computer: in the list on the right).
+- **Sound button** (top right): the translation is read aloud after each turn.
+  The button with the five bars replays it. Switch the sound off to save the
   text-to-speech quota.
-- **Typing instead of speaking:** the small field at the bottom. The flag button
-  next to it chooses the language you type in.
-- Errors appear as a red bubble in the conversation. The conversation is not
-  saved: reloading the page starts a new one.
+- **Moon button** (top right): light or dark. Until you press it, the page follows
+  your system.
+- **Typing instead of speaking:** the small field at the bottom. The small button
+  in it (e.g. **FR**) chooses the language you type in.
+- **Phrases:** press the star on a translation to keep it. In the Phrases view you can
+  give it a topic, play it, or show it on the whole screen. Phrases are saved only
+  in this browser.
+- If a translation fails, the text stays and you can press **Try again**. The conversation
+  is not saved: reloading the page starts a new one.
 
 A turn usually takes a few seconds (listen ~3 s, translate ~2–5 s, voice ~3 s).
 The microphone only works on `http://localhost` or `https://` addresses.
