@@ -70,6 +70,11 @@ All commands below are for **PowerShell** on Windows.
    `GEMINI_MODEL` can stay empty: the app then uses `gemini-3.5-flash-lite`.
    **Never** share or commit this file.
 
+6. Optional: the database. With `DATABASE_URL` (a Postgres connection string, e.g. from
+   Supabase: project → **Connect** → **Session pooler**) the daily limits are counted in
+   the database and survive restarts. The app creates its tables itself when it starts.
+   Without it, the app counts in memory.
+
 ## Run the app (every time)
 
 In PowerShell, inside the project folder:
@@ -141,7 +146,9 @@ request uses your Gemini key:
   Use only letters A–Z, digits and simple symbols: umlauts (ä, ö, ü, ß) never match.
 - `DAILY_REQUEST_LIMIT`: at most this many `/api/...` calls per day for everyone together
   (default 300). Above it the page says "Tageslimit erreicht". The count starts again at
-  midnight (UTC) and after each restart.
+  midnight (UTC). With `DATABASE_URL` it is kept in the database (table `usage_events`:
+  when, who, what; never the text or the audio), otherwise in memory, where a restart
+  also resets it.
 - `DAILY_SPEAK_LIMIT`: an extra, smaller limit for text-to-speech only (default 100),
   because the voice is the most expensive call. When it's reached, translating still
   works, only without sound. A speak call counts towards both limits.
@@ -160,7 +167,7 @@ To try the password locally, put `FAMILY_PASSWORD=test` in `.env` and restart th
 | Start Command | `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
 | Instance Type | Free |
 | Health Check Path | `/health` (under Advanced) |
-| Environment | `GEMINI_API_KEY`, `FAMILY_PASSWORD` (type them in Render yourself, never commit them) |
+| Environment | `GEMINI_API_KEY`, `FAMILY_PASSWORD`, `DATABASE_URL` (type them in Render yourself, never commit them) |
 
 Good to know: on the free plan the app sleeps after 15 minutes without visitors, and the
 first visit then waits about a minute. Every merge into `main` deploys again automatically.
@@ -172,7 +179,8 @@ python -m pytest
 ```
 
 The tests use a fake translator, transcriber and synthesizer, so they don't call Gemini
-and don't need a key.
+and don't need a key. They never use the database in `.env`: the database tests make a
+temporary SQLite database in memory.
 
 ## Project layout
 
@@ -180,6 +188,9 @@ and don't need a key.
 backend/
   main.py          the web server (FastAPI) and its routes
   access.py        family password + daily limit (for the online version)
+  usage.py         counts each API call for the daily limits (database or memory)
+  db.py            the connection to the database (DATABASE_URL)
+  migrate.py       brings the database tables up to date when the app starts
   config.py        settings read from .env
   languages.py     the list of supported languages (add a language here)
   errors.py        the error kinds the API sends to the page
@@ -191,6 +202,8 @@ backend/
   resources/       the prompts (instructions) for Gemini
 frontend/
   index.html       the web page
+migrations/        table changes for Alembic, one numbered file each
+alembic.ini        Alembic settings (python -m alembic upgrade head)
 tests/             automatic tests (python -m pytest)
 requirements.txt   Python libraries to install
 .env.example       list of secret settings needed (no real values)

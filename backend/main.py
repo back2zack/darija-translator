@@ -8,7 +8,8 @@ Run it from the project folder with:
 
 import logging
 import time
-from collections.abc import Generator
+from collections.abc import AsyncIterator, Generator
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
@@ -16,9 +17,10 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
-from backend.access import count_daily_request, count_daily_speak, require_family_password
+from backend.access import count_usage, require_family_password
 from backend import languages
 from backend.config import Config
+from backend.migrate import upgrade_database
 from backend.errors import (
     ERROR_AUDIO_TOO_LONG,
     ERROR_BAD_LANGUAGE_PAIR,
@@ -30,6 +32,7 @@ from backend.errors import (
     api_error,
 )
 from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
+from backend.usage import SPEAK, TRANSCRIBE, TRANSLATE
 from backend.providers.base import (
     ERROR_BAD_ANSWER,
     SPEECH_MIME_TYPE,
@@ -90,21 +93,34 @@ def provider_failure(task: str, error: ProviderError, seconds: float) -> HTTPExc
 # Never log the text, the audio or the API key here.
 log = logging.getLogger("uvicorn.error")
 
-app = FastAPI(title="Darija Translator")
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Runs once when the server starts: bring the database tables up to date."""
+    if Config().database_url:
+        try:
+            # Alembic is slow-ish and blocking: run it in a thread.
+            await run_in_threadpool(upgrade_database)
+            log.info("database: tables up to date")
+        except Exception as error:
+            # The app still starts: translating works without the database (the
+            # limits then can't be counted, see backend/usage.py).
+            log.error("database: update failed (%s: %s)", type(error).__name__,
+                      str(error).split("\n")[0][:200])
+    yield
+
+
+app = FastAPI(title="Darija Translator", lifespan=lifespan)
 
 # Checks that run before a route (see backend/access.py):
 # - the page needs the family password,
-# - the API routes need the password AND count towards the daily limit.
+# - the API routes need the password AND count towards the daily limits
+#   (backend/usage.py: one row per call in the database).
 # /health has neither, because the host (Render) calls it to see if the app is alive.
 PAGE_CHECKS = [Depends(require_family_password)]
-API_CHECKS = [Depends(require_family_password), Depends(count_daily_request)]
+TRANSLATE_CHECKS = [Depends(require_family_password), Depends(count_usage(TRANSLATE))]
+TRANSCRIBE_CHECKS = [Depends(require_family_password), Depends(count_usage(TRANSCRIBE))]
 # Text-to-speech is the most expensive call: it also has its own, smaller daily limit.
-# The speak limit is checked first, so a refused speak call doesn't use the shared limit.
-SPEAK_CHECKS = [
-    Depends(require_family_password),
-    Depends(count_daily_speak),
-    Depends(count_daily_request),
-]
+SPEAK_CHECKS = [Depends(require_family_password), Depends(count_usage(SPEAK))]
 
 
 @app.get("/health")
@@ -168,7 +184,7 @@ def get_translator() -> Translator:
     return build_translator()
 
 
-@app.post("/api/translate", dependencies=API_CHECKS)
+@app.post("/api/translate", dependencies=TRANSLATE_CHECKS)
 def translate(
     request: TranslateRequest,
     translator: Translator = Depends(get_translator),
@@ -215,7 +231,7 @@ def get_transcriber() -> Transcriber:
     return build_transcriber()
 
 
-@app.post("/api/transcribe", dependencies=API_CHECKS)
+@app.post("/api/transcribe", dependencies=TRANSCRIBE_CHECKS)
 def transcribe(
     audio: UploadFile = File(...),  # the recorded sound file (multipart upload)
     language: str = Form(...),  # the spoken language, e.g. "fr" or "ary"

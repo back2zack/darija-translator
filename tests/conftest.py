@@ -9,5 +9,8 @@ The password tests (test_access.py) use their own fake settings.
 import os
 
 os.environ["FAMILY_PASSWORD"] = ""  # no password in the tests
+# Never touch the real (Supabase) database: without DATABASE_URL the app counts in
+# memory. The database tests (test_db.py, test_usage.py) use a temporary SQLite one.
+os.environ["DATABASE_URL"] = ""
 os.environ["DAILY_REQUEST_LIMIT"] = "100000"  # the tests make many requests
 os.environ["DAILY_SPEAK_LIMIT"] = "100000"

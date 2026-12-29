@@ -7,9 +7,13 @@ changing that setting, not the code.
 
 from functools import lru_cache
 
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, MetaData, create_engine, text
 
 from backend.config import Config
+
+# The list of all our tables. Each table is defined next to the code that uses it
+# (e.g. usage_events in backend/usage.py); Alembic (migrations/) creates them.
+metadata = MetaData()
 
 
 def to_sqlalchemy_url(url: str) -> str:

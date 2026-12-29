@@ -6,7 +6,7 @@ They use fake settings and a fake translator, so no .env and no Gemini calls are
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import access, main
+from backend import access, main, usage
 from backend.models import TranslationResult
 from backend.providers.base import Synthesizer, Translator
 
@@ -35,15 +35,13 @@ class FakeConfig:
 
 
 def use_settings(password="", limit=300, speak_limit=100):
-    """Make the app use these settings, fresh daily counters and fake providers."""
-    counter = access.DailyCounter(limit)
-    speak_counter = access.DailyCounter(speak_limit)
+    """Make the app use these settings, a fresh usage count and fake providers."""
+    store = usage.MemoryUsageStore(limit, speak_limit)
     main.app.dependency_overrides[access.get_config] = lambda: FakeConfig(password, limit, speak_limit)
-    main.app.dependency_overrides[access.get_daily_counter] = lambda: counter
-    main.app.dependency_overrides[access.get_speak_counter] = lambda: speak_counter
+    main.app.dependency_overrides[access.get_usage_store] = lambda: store
     main.app.dependency_overrides[main.get_translator] = lambda: FakeTranslator()
     main.app.dependency_overrides[main.get_synthesizer] = lambda: FakeSynthesizer()
-    return counter, speak_counter
+    return store
 
 
 @pytest.fixture(autouse=True)
@@ -134,11 +132,11 @@ def test_page_and_health_do_not_count():
 
 
 def test_counter_starts_again_on_a_new_day():
-    counter = access.DailyCounter(limit=1)
-    assert counter.allow() is True
-    assert counter.allow() is False
-    counter.day = None  # pretend the date changed
-    assert counter.allow() is True
+    store = usage.MemoryUsageStore(request_limit=1, speak_limit=1)
+    assert store.try_use(usage.TRANSLATE) is None
+    assert store.try_use(usage.TRANSLATE) == "daily_limit"
+    store.day = None  # pretend the date changed
+    assert store.try_use(usage.TRANSLATE) is None
 
 
 # --- Daily speak limit (text-to-speech only) ------------------------------------
@@ -158,18 +156,19 @@ def test_speak_limit_stops_speaking_but_not_translating():
 
 
 def test_speak_counts_towards_the_shared_limit_too():
-    counter, speak_counter = use_settings(limit=300, speak_limit=100)
+    store = use_settings(limit=300, speak_limit=100)
     client.post("/api/speak", json=SPEAK)
     client.post("/api/translate", json=GOOD)
-    assert speak_counter.count == 1  # only the speak call
-    assert counter.count == 2  # both calls
+    total, speak = store.count_today()
+    assert speak == 1  # only the speak call
+    assert total == 2  # both calls
 
 
 def test_refused_speak_does_not_use_the_shared_limit():
-    counter, _ = use_settings(limit=300, speak_limit=1)
+    store = use_settings(limit=300, speak_limit=1)
     client.post("/api/speak", json=SPEAK)  # ok
     client.post("/api/speak", json=SPEAK)  # refused by the speak limit
-    assert counter.count == 1
+    assert store.count_today() == (1, 1)
 
 
 def test_shared_limit_also_stops_speaking():

@@ -7,23 +7,25 @@ finds it could use our Gemini key (and our quota or money).
   once with its own login box (HTTP Basic Auth) and then sends it with every request.
   If FAMILY_PASSWORD is empty (e.g. on your own computer), there is no password.
 - Daily limit: at most DAILY_REQUEST_LIMIT calls to /api/... per day, for everyone
-  together, so a leaked password can't cost much. The count lives in memory: it
-  starts at 0 again at midnight (UTC) and whenever the server restarts.
+  together, so a leaked password can't cost much. The count lives in the database
+  (backend/usage.py), so it survives restarts; without DATABASE_URL it lives in
+  memory and starts at 0 again whenever the server restarts. A new day starts at
+  midnight (UTC).
 - Daily speak limit: text-to-speech is the most expensive call, so /api/speak also
   has its own, smaller limit (DAILY_SPEAK_LIMIT). A speak call counts towards both.
 """
 
 import logging
 import secrets
-import threading
-from datetime import datetime, timezone
 from functools import lru_cache
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
 from backend.config import Config
-from backend.errors import ERROR_DAILY_LIMIT, ERROR_SPEAK_LIMIT, api_error
+from backend.db import get_engine
+from backend.errors import api_error
+from backend.usage import DatabaseUsageStore, MemoryUsageStore, UsageStore
 
 log = logging.getLogger("uvicorn.error")
 
@@ -73,51 +75,35 @@ def require_family_password(
     )
 
 
-class DailyCounter:
-    """Counts requests per day and says when the day's limit is reached."""
-
-    def __init__(self, limit: int):
-        self.limit = limit
-        self.day = None
-        self.count = 0
-        # FastAPI runs several requests at the same time (in threads): the lock
-        # makes sure two requests never change the count at the same moment.
-        self.lock = threading.Lock()
-
-    def allow(self) -> bool:
-        """Count one request. Returns False if today's limit is already used up."""
-        with self.lock:
-            today = datetime.now(timezone.utc).date()
-            if today != self.day:  # a new day: start counting from 0
-                self.day = today
-                self.count = 0
-            if self.count >= self.limit:
-                return False
-            self.count += 1
-            return True
-
-
 @lru_cache
-def get_daily_counter() -> DailyCounter:
-    """One counter for the whole app (tests replace it with a fresh one)."""
-    return DailyCounter(get_config().daily_request_limit)
+def get_usage_store() -> UsageStore:
+    """One usage store for the whole app (tests replace it with a fresh one).
+
+    With DATABASE_URL the count lives in the database (survives restarts and
+    deploys), otherwise in memory, as before.
+    """
+    config = get_config()
+    if config.database_url:
+        return DatabaseUsageStore(
+            get_engine(), config.daily_request_limit, config.daily_speak_limit
+        )
+    log.warning(
+        "DATABASE_URL is not set: usage is counted in memory and starts again at 0 "
+        "after every restart."
+    )
+    return MemoryUsageStore(config.daily_request_limit, config.daily_speak_limit)
 
 
-@lru_cache
-def get_speak_counter() -> DailyCounter:
-    """The extra counter for text-to-speech only (tests replace it with a fresh one)."""
-    return DailyCounter(get_config().daily_speak_limit)
+def count_usage(kind: str):
+    """A check for one kind of call: stop it with 429 when a daily limit is reached.
 
+    Use it as Depends(count_usage("translate")) in a route's dependencies.
+    """
 
-def count_daily_speak(counter: DailyCounter = Depends(get_speak_counter)) -> None:
-    """Stop a text-to-speech request with 429 when today's speak limit is reached."""
-    if not counter.allow():
-        log.info("daily speak limit reached (%d today)", counter.limit)
-        raise api_error(429, ERROR_SPEAK_LIMIT)  # the page shows it in the user's language
+    def check(store: UsageStore = Depends(get_usage_store)) -> None:
+        refused = store.try_use(kind)
+        if refused:
+            log.info("%s refused: %s reached", kind, refused)
+            raise api_error(429, refused)  # the page shows it in the user's language
 
-
-def count_daily_request(counter: DailyCounter = Depends(get_daily_counter)) -> None:
-    """Stop the request with 429 when today's limit is reached."""
-    if not counter.allow():
-        log.info("daily limit reached (%d requests today)", counter.limit)
-        raise api_error(429, ERROR_DAILY_LIMIT)
+    return check
