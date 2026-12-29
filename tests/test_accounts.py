@@ -77,6 +77,13 @@ def test_config_tells_the_page_to_show_the_login(store):
     }
 
 
+def test_config_sends_the_captcha_site_key(store):
+    config = FakeConfig()
+    config.turnstile_site_key = "1x00000000000000000000AA"  # Cloudflare's public test key
+    main.app.dependency_overrides[access.get_config] = lambda: config
+    assert client.get("/api/config").json()["captcha_site_key"] == "1x00000000000000000000AA"
+
+
 def test_config_without_accounts_says_family():
     main.app.dependency_overrides[access.get_config] = lambda: FakeConfig(supabase_url="")
     try:

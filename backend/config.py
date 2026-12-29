@@ -51,6 +51,9 @@ class Config:
         # Both values are public by design: the page needs them to show the login.
         self.supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
         self.supabase_publishable_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+        # CAPTCHA at login and sign-up (Cloudflare Turnstile). The site key is public;
+        # its secret key goes only into Supabase (Authentication > Attack Protection).
+        self.turnstile_site_key = os.environ.get("TURNSTILE_SITE_KEY", "")
 
         # Access (see backend/access.py). Empty password = no password (local use).
         self.family_password = os.environ.get("FAMILY_PASSWORD", "")

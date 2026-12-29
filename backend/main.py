@@ -154,11 +154,15 @@ def page_config(config: Config = Depends(get_config)) -> dict:
     app that uses Supabase contains them); the secret key is never used.
     """
     if uses_accounts(config):
-        return {
+        answer = {
             "auth": "accounts",
             "supabase_url": config.supabase_url,
             "supabase_publishable_key": config.supabase_publishable_key,
         }
+        # The CAPTCHA's site key (public, like the publishable key), when one is set.
+        if getattr(config, "turnstile_site_key", ""):
+            answer["captcha_site_key"] = config.turnstile_site_key
+        return answer
     return {"auth": "family"}
 
 

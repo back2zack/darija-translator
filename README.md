@@ -80,6 +80,19 @@ All commands below are for **PowerShell** on Windows.
    logs in with their own account (email + password) instead of the family password.
    The page shows its own login form; usage is counted per user.
 
+   Protection against fake accounts and bots (set up in Supabase → Authentication):
+   - **Sign In / Providers → Email → Confirm email** on: a new account works only after
+     clicking the link in the email. **URL Configuration → Site URL** must be the app's
+     address (`http://localhost:8000` locally, the Render address online), because the
+     link leads there. Supabase's built-in email is for testing only (few emails, only
+     to your own team); for real users connect your own email service (SMTP).
+   - **CAPTCHA** (Cloudflare Turnstile) at login and sign-up: put the public site key
+     into `TURNSTILE_SITE_KEY` and the secret key into **Attack Protection → Enable
+     Captcha protection** (provider Turnstile). For local tests Cloudflare has test keys
+     that always pass (see `.env.example`); online you need your own (free) keys.
+     The two must be switched on together: a site key without Supabase's CAPTCHA works,
+     but Supabase's CAPTCHA without a site key blocks every login.
+
 ## Run the app (every time)
 
 In PowerShell, inside the project folder:

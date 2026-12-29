@@ -348,6 +348,7 @@
     .login-box .btn.main { height: 48px; }
     .login-box .btn.main:disabled { opacity: .6; }
     #login-message { min-height: 1.2em; color: var(--error); }
+    #login-captcha:empty { display: none; }
     #login-message.ok { color: var(--muted); }
     .login-box .link {
       border: 0; background: none; padding: 4px;
@@ -616,6 +617,7 @@
       <h2 id="login-title"></h2>
       <input type="email" id="login-email" autocomplete="email" required>
       <input type="password" id="login-password" autocomplete="current-password" required>
+      <div id="login-captcha"></div>
       <button type="submit" class="btn main" id="login-submit"></button>
       <p id="login-message" role="alert"></p>
       <button type="button" id="login-switch" class="link"></button>
@@ -704,6 +706,7 @@
         logout: "Abmelden", loginLoading: "Einen Moment…",
         loginFailed: "E-Mail oder Passwort falsch.", signupFailed: "Konto konnte nicht erstellt werden:",
         passwordShort: "Das Passwort braucht mindestens 8 Zeichen.", checkEmail: "Fast fertig: Bitte bestätige deine E-Mail-Adresse über den Link, den wir dir geschickt haben.",
+        emailNotConfirmed: "Bitte bestätige zuerst deine E-Mail-Adresse (Link in deinem Postfach).", captchaWait: "Einen Moment: Die Sicherheitsprüfung läuft noch.",
         err_login_required: "Bitte melde dich an.",
       },
       fr: {
@@ -764,6 +767,7 @@
         logout: "Se déconnecter", loginLoading: "Un instant…",
         loginFailed: "E-mail ou mot de passe incorrect.", signupFailed: "Impossible de créer le compte :",
         passwordShort: "Le mot de passe doit contenir au moins 8 caractères.", checkEmail: "Presque fini : confirme ton adresse e-mail avec le lien que nous t'avons envoyé.",
+        emailNotConfirmed: "Confirme d'abord ton adresse e-mail (lien dans ta boîte de réception).", captchaWait: "Un instant : la vérification de sécurité est en cours.",
         err_login_required: "Merci de te connecter.",
       },
       en: {
@@ -824,6 +828,7 @@
         logout: "Log out", loginLoading: "One moment…",
         loginFailed: "Wrong email or password.", signupFailed: "Could not create the account:",
         passwordShort: "The password needs at least 8 characters.", checkEmail: "Almost done: please confirm your email address with the link we sent you.",
+        emailNotConfirmed: "Please confirm your email address first (link in your inbox).", captchaWait: "One moment: the security check is still running.",
         err_login_required: "Please log in.",
       },
       es: {
@@ -884,6 +889,7 @@
         logout: "Cerrar sesión", loginLoading: "Un momento…",
         loginFailed: "Correo o contraseña incorrectos.", signupFailed: "No se pudo crear la cuenta:",
         passwordShort: "La contraseña necesita al menos 8 caracteres.", checkEmail: "Casi listo: confirma tu correo con el enlace que te enviamos.",
+        emailNotConfirmed: "Primero confirma tu dirección de correo (enlace en tu bandeja de entrada).", captchaWait: "Un momento: la comprobación de seguridad todavía está en curso.",
         err_login_required: "Inicia sesión, por favor.",
       },
       it: {
@@ -944,6 +950,7 @@
         logout: "Esci", loginLoading: "Un momento…",
         loginFailed: "E-mail o password errata.", signupFailed: "Impossibile creare l'account:",
         passwordShort: "La password deve avere almeno 8 caratteri.", checkEmail: "Quasi fatto: conferma il tuo indirizzo e-mail con il link che ti abbiamo inviato.",
+        emailNotConfirmed: "Prima conferma il tuo indirizzo e-mail (link nella tua casella di posta).", captchaWait: "Un attimo: il controllo di sicurezza è ancora in corso.",
         err_login_required: "Per favore accedi.",
       },
       nl: {
@@ -1004,6 +1011,7 @@
         logout: "Uitloggen", loginLoading: "Een moment…",
         loginFailed: "E-mail of wachtwoord onjuist.", signupFailed: "Account kon niet worden gemaakt:",
         passwordShort: "Het wachtwoord moet minstens 8 tekens hebben.", checkEmail: "Bijna klaar: bevestig je e-mailadres via de link die we je hebben gestuurd.",
+        emailNotConfirmed: "Bevestig eerst je e-mailadres (link in je inbox).", captchaWait: "Een moment: de veiligheidscontrole loopt nog.",
         err_login_required: "Log alsjeblieft in.",
       },
     };
@@ -2304,8 +2312,13 @@
     // ------------------------------------------------------------------
     const CONFIG_URL = "/api/config";
     const SUPABASE_JS_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js";
+    const TURNSTILE_JS_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
     const MIN_PASSWORD_LENGTH = 8;
     let supa = null;          // the Supabase client, only with accounts
+    // CAPTCHA (Cloudflare Turnstile), only when the server sends a site key. Each
+    // token works for one login or sign-up, so the widget is reset after each try.
+    let captchaWidget = null;
+    let captchaToken = "";
     let signingUp = false;    // the form is in "create account" mode
 
     const loginBox = document.getElementById("login");
@@ -2369,6 +2382,22 @@
       applyLoginTexts();
     });
 
+    function resetCaptcha() {
+      captchaToken = "";
+      if (captchaWidget !== null) window.turnstile.reset(captchaWidget);
+    }
+
+    async function setupCaptcha(siteKey) {
+      await loadScript(TURNSTILE_JS_URL);
+      captchaWidget = window.turnstile.render("#login-captcha", {
+        sitekey: siteKey,
+        size: "flexible",   // as wide as the form
+        callback: (token) => { captchaToken = token; },
+        "expired-callback": () => { captchaToken = ""; },
+        "error-callback": () => { captchaToken = ""; },
+      });
+    }
+
     loginForm.addEventListener("submit", async (event) => {
       event.preventDefault();   // stay on the page (no form reload)
       const email = loginEmail.value.trim();
@@ -2377,14 +2406,21 @@
         setLoginMessage(t("passwordShort"));
         return;
       }
+      if (captchaWidget !== null && !captchaToken) {
+        setLoginMessage(t("captchaWait"), "ok");
+        return;
+      }
       loginSubmit.disabled = true;
       setLoginMessage(t("loginLoading"), "ok");
       try {
+        const options = captchaWidget !== null ? { captchaToken } : {};
         const { data, error } = signingUp
-          ? await supa.auth.signUp({ email, password })
-          : await supa.auth.signInWithPassword({ email, password });
+          // The confirmation email's link leads back to this page.
+          ? await supa.auth.signUp({ email, password, options: { ...options, emailRedirectTo: location.origin } })
+          : await supa.auth.signInWithPassword({ email, password, options });
         if (error) {
-          setLoginMessage(signingUp ? t("signupFailed") + " " + error.message : t("loginFailed"));
+          if (error.code === "email_not_confirmed") setLoginMessage(t("emailNotConfirmed"));
+          else setLoginMessage(signingUp ? t("signupFailed") + " " + error.message : t("loginFailed"));
           return;
         }
         // Account made, but the email must be confirmed first (when that's switched on).
@@ -2398,6 +2434,7 @@
         setLoginMessage(t("serverUnreachable"));
       } finally {
         loginSubmit.disabled = false;
+        resetCaptcha();
       }
     });
 
@@ -2423,6 +2460,13 @@
         return;
       }
       supa = window.supabase.createClient(config.supabase_url, config.supabase_publishable_key);
+      if (config.captcha_site_key) {
+        try {
+          await setupCaptcha(config.captcha_site_key);
+        } catch (e) {
+          addErrorBubble({ key: "serverUnreachable" });
+        }
+      }
       supa.auth.onAuthStateChange((event, session) => showLogin(!session));
       const { data } = await supa.auth.getSession();
       showLogin(!data.session);
