@@ -75,6 +75,11 @@ All commands below are for **PowerShell** on Windows.
    the database and survive restarts. The app creates its tables itself when it starts.
    Without it, the app counts in memory.
 
+7. Optional: user accounts. With `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` (Supabase:
+   **Project Settings → API Keys**, the *publishable* key, never the secret one) everyone
+   logs in with their own account (email + password) instead of the family password.
+   The page shows its own login form; usage is counted per user.
+
 ## Run the app (every time)
 
 In PowerShell, inside the project folder:
@@ -138,8 +143,9 @@ The server window shows how long each Gemini call took, e.g.
 The app can run on [Render](https://render.com) (free plan), so phones can open it from
 anywhere over `https://` (phones only allow the microphone on https).
 
-**Before it goes online it needs a password**, because the address is public and every
-request uses your Gemini key:
+**Before it goes online it needs a login**, because the address is public and every
+request uses your Gemini key. Either user accounts (step 7 above: set `SUPABASE_URL` and
+`SUPABASE_PUBLISHABLE_KEY`; then `FAMILY_PASSWORD` is not used) or the family password:
 
 - `FAMILY_PASSWORD`: one shared password. The browser shows its own login box once;
   type any username and this password. Empty = no password (only for your own computer).
@@ -167,7 +173,7 @@ To try the password locally, put `FAMILY_PASSWORD=test` in `.env` and restart th
 | Start Command | `uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
 | Instance Type | Free |
 | Health Check Path | `/health` (under Advanced) |
-| Environment | `GEMINI_API_KEY`, `FAMILY_PASSWORD`, `DATABASE_URL` (type them in Render yourself, never commit them) |
+| Environment | `GEMINI_API_KEY`, `DATABASE_URL`, and either `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` (accounts) or `FAMILY_PASSWORD` (type them in Render yourself, never commit them) |
 
 Good to know: on the free plan the app sleeps after 15 minutes without visitors, and the
 first visit then waits about a minute. Every merge into `main` deploys again automatically.
@@ -187,7 +193,8 @@ temporary SQLite database in memory.
 ```
 backend/
   main.py          the web server (FastAPI) and its routes
-  access.py        family password + daily limit (for the online version)
+  access.py        who may call the API (accounts or family password) + daily limits
+  auth.py          checks the login token of a user account (Supabase Auth)
   usage.py         counts each API call for the daily limits (database or memory)
   db.py            the connection to the database (DATABASE_URL)
   migrate.py       brings the database tables up to date when the app starts

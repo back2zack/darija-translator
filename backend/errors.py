@@ -29,6 +29,7 @@ ERROR_UNSUPPORTED_AUDIO = "unsupported_audio"
 ERROR_MISSING_KEY = "missing_key"
 ERROR_DAILY_LIMIT = "daily_limit"
 ERROR_SPEAK_LIMIT = "speak_limit"
+ERROR_LOGIN_REQUIRED = "login_required"  # accounts mode: no or an expired login
 
 MESSAGES = {
     # The provider failed (see backend/providers/base.py)
@@ -49,6 +50,7 @@ MESSAGES = {
     ERROR_MISSING_KEY: "GEMINI_API_KEY is missing. Put your key in the .env file and restart the server.",
     ERROR_DAILY_LIMIT: "Daily limit reached. The app works again tomorrow.",
     ERROR_SPEAK_LIMIT: "Read-aloud limit reached for today. Translating still works, without sound.",
+    ERROR_LOGIN_REQUIRED: "Please log in.",
 }
 
 

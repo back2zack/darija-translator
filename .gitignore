@@ -22,3 +22,4 @@ eval/results/
 # Claude Code: worktrees for parallel sessions and personal local settings
 .claude/worktrees/
 .claude/settings.local.json
+.claude/launch.json

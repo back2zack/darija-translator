@@ -9,6 +9,9 @@ sqlalchemy==2.1.10
 psycopg[binary]==3.3.11
 alembic==1.20.1
 
+# user accounts: check Supabase login tokens
+pyjwt[crypto]==2.15.1
+
 # for the tests (python -m pytest)
 pytest==9.2.0
 httpx==0.28.1

@@ -124,6 +124,37 @@
       background: #fff;
     }
     #face[hidden] { display: none; }
+
+    /* ---- Login (only with user accounts): covers the page until logged in ---- */
+    #login {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      padding: 16px; background: #f2f2f2;
+    }
+    #login[hidden] { display: none; }
+    .login-box {
+      width: 100%; max-width: 360px;
+      display: flex; flex-direction: column; gap: 12px;
+      padding: 22px; border-radius: 14px; background: #fff;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+    }
+    .login-box h2 { margin: 0 0 4px; font-size: 1.3rem; color: #1a7f5a; }
+    .login-box input {
+      min-height: 44px; padding: 8px 10px;
+      font-size: 16px;  /* 16px or more: iPhone doesn't zoom in */
+      border: 1px solid #ccc; border-radius: 10px;
+    }
+    #login-submit {
+      min-height: 48px; font-size: 1.05rem; font-weight: bold;
+      border: none; border-radius: 10px; background: #1a7f5a; color: #fff; cursor: pointer;
+    }
+    #login-submit:disabled { opacity: 0.6; }
+    #login-message { margin: 0; min-height: 1.2em; font-size: 0.95rem; color: #b00020; }
+    #login-message.ok { color: #1a7f5a; }
+    .login-box .link {
+      border: none; background: none; padding: 4px; cursor: pointer;
+      font-size: 0.95rem; color: #1a7f5a; text-decoration: underline;
+    }
     .half {
       flex: 1; min-height: 0;
       display: flex; flex-direction: column; gap: 10px;
@@ -182,6 +213,8 @@
       <select id="lang-picker" class="lang-picker" disabled></select>
       <label class="autoplay"><input type="checkbox" id="autoplay" checked> <span id="autoplay-label"></span></label>
       <button type="button" class="face-open" id="face-open"></button>
+      <!-- Only with user accounts (see "User accounts" in the script) -->
+      <button type="button" class="face-open" id="logout" hidden></button>
     </div>
   </header>
 
@@ -217,6 +250,18 @@
       <button type="button" id="face-swap"></button>
       <button type="button" id="face-close"></button>
     </div>
+  </section>
+
+  <!-- Login: only with user accounts (the server says so in /api/config) -->
+  <section id="login" hidden>
+    <form id="login-form" class="login-box">
+      <h2 id="login-title"></h2>
+      <input type="email" id="login-email" autocomplete="email" required>
+      <input type="password" id="login-password" autocomplete="current-password" required>
+      <button type="submit" id="login-submit"></button>
+      <p id="login-message" role="alert"></p>
+      <button type="button" id="login-switch" class="link"></button>
+    </form>
   </section>
 
   <script>
@@ -284,6 +329,15 @@
         err_missing_key: "GEMINI_API_KEY fehlt. Den Schlüssel in .env eintragen und den Server neu starten.",
         err_daily_limit: "Tageslimit erreicht – die App ist heute genug benutzt worden. Morgen geht es wieder.",
         err_speak_limit: "Vorlese-Limit für heute erreicht – übersetzen geht weiter, nur ohne Ton. Morgen geht es wieder.",
+        // Login (only with user accounts)
+        loginTitle: "Anmelden", signupTitle: "Konto erstellen",
+        loginEmail: "E-Mail", loginPassword: "Passwort",
+        loginSubmit: "Anmelden", signupSubmit: "Konto erstellen",
+        toSignup: "Noch kein Konto? Konto erstellen", toLogin: "Schon ein Konto? Anmelden",
+        logout: "Abmelden", loginLoading: "Einen Moment…",
+        loginFailed: "E-Mail oder Passwort falsch.", signupFailed: "Konto konnte nicht erstellt werden:",
+        passwordShort: "Das Passwort braucht mindestens 8 Zeichen.", checkEmail: "Fast fertig: Bitte bestätige deine E-Mail-Adresse über den Link, den wir dir geschickt haben.",
+        err_login_required: "Bitte melde dich an.",
       },
       fr: {
         autoplay: "Lecture automatique",
@@ -326,6 +380,15 @@
         err_missing_key: "GEMINI_API_KEY manque. Mets la clé dans .env et redémarre le serveur.",
         err_daily_limit: "Limite du jour atteinte – l'app a assez servi aujourd'hui. Ça remarche demain.",
         err_speak_limit: "Limite de lecture atteinte pour aujourd'hui – la traduction marche encore, mais sans son. Ça remarche demain.",
+        // Login (only with user accounts)
+        loginTitle: "Connexion", signupTitle: "Créer un compte",
+        loginEmail: "E-mail", loginPassword: "Mot de passe",
+        loginSubmit: "Se connecter", signupSubmit: "Créer un compte",
+        toSignup: "Pas encore de compte ? Créer un compte", toLogin: "Déjà un compte ? Se connecter",
+        logout: "Se déconnecter", loginLoading: "Un instant…",
+        loginFailed: "E-mail ou mot de passe incorrect.", signupFailed: "Impossible de créer le compte :",
+        passwordShort: "Le mot de passe doit contenir au moins 8 caractères.", checkEmail: "Presque fini : confirme ton adresse e-mail avec le lien que nous t'avons envoyé.",
+        err_login_required: "Merci de te connecter.",
       },
       en: {
         autoplay: "Read aloud automatically",
@@ -368,6 +431,15 @@
         err_missing_key: "GEMINI_API_KEY is missing. Put the key in .env and restart the server.",
         err_daily_limit: "Daily limit reached – the app has been used enough today. It works again tomorrow.",
         err_speak_limit: "Read-aloud limit reached for today – translating still works, just without sound. It works again tomorrow.",
+        // Login (only with user accounts)
+        loginTitle: "Log in", signupTitle: "Create account",
+        loginEmail: "Email", loginPassword: "Password",
+        loginSubmit: "Log in", signupSubmit: "Create account",
+        toSignup: "No account yet? Create one", toLogin: "Already have an account? Log in",
+        logout: "Log out", loginLoading: "One moment…",
+        loginFailed: "Wrong email or password.", signupFailed: "Could not create the account:",
+        passwordShort: "The password needs at least 8 characters.", checkEmail: "Almost done: please confirm your email address with the link we sent you.",
+        err_login_required: "Please log in.",
       },
       es: {
         autoplay: "Leer en voz alta",
@@ -410,6 +482,15 @@
         err_missing_key: "Falta GEMINI_API_KEY. Pon la clave en .env y reinicia el servidor.",
         err_daily_limit: "Límite diario alcanzado: la app ya se ha usado bastante hoy. Mañana vuelve a funcionar.",
         err_speak_limit: "Límite de lectura en voz alta alcanzado por hoy: la traducción sigue funcionando, pero sin sonido. Mañana vuelve a funcionar.",
+        // Login (only with user accounts)
+        loginTitle: "Iniciar sesión", signupTitle: "Crear cuenta",
+        loginEmail: "Correo electrónico", loginPassword: "Contraseña",
+        loginSubmit: "Entrar", signupSubmit: "Crear cuenta",
+        toSignup: "¿Aún no tienes cuenta? Crear una", toLogin: "¿Ya tienes cuenta? Iniciar sesión",
+        logout: "Cerrar sesión", loginLoading: "Un momento…",
+        loginFailed: "Correo o contraseña incorrectos.", signupFailed: "No se pudo crear la cuenta:",
+        passwordShort: "La contraseña necesita al menos 8 caracteres.", checkEmail: "Casi listo: confirma tu correo con el enlace que te enviamos.",
+        err_login_required: "Inicia sesión, por favor.",
       },
       it: {
         autoplay: "Lettura automatica",
@@ -452,6 +533,15 @@
         err_missing_key: "Manca GEMINI_API_KEY. Inserisci la chiave in .env e riavvia il server.",
         err_daily_limit: "Limite giornaliero raggiunto: l'app è stata usata abbastanza oggi. Domani funziona di nuovo.",
         err_speak_limit: "Limite di lettura ad alta voce raggiunto per oggi: la traduzione funziona ancora, ma senza audio. Domani funziona di nuovo.",
+        // Login (only with user accounts)
+        loginTitle: "Accedi", signupTitle: "Crea account",
+        loginEmail: "E-mail", loginPassword: "Password",
+        loginSubmit: "Accedi", signupSubmit: "Crea account",
+        toSignup: "Non hai ancora un account? Creane uno", toLogin: "Hai già un account? Accedi",
+        logout: "Esci", loginLoading: "Un momento…",
+        loginFailed: "E-mail o password errata.", signupFailed: "Impossibile creare l'account:",
+        passwordShort: "La password deve avere almeno 8 caratteri.", checkEmail: "Quasi fatto: conferma il tuo indirizzo e-mail con il link che ti abbiamo inviato.",
+        err_login_required: "Per favore accedi.",
       },
       nl: {
         autoplay: "Automatisch voorlezen",
@@ -494,6 +584,15 @@
         err_missing_key: "GEMINI_API_KEY ontbreekt. Zet de sleutel in .env en start de server opnieuw.",
         err_daily_limit: "Daglimiet bereikt – de app is vandaag genoeg gebruikt. Morgen werkt hij weer.",
         err_speak_limit: "Voorleeslimiet voor vandaag bereikt – vertalen werkt nog, alleen zonder geluid. Morgen werkt het weer.",
+        // Login (only with user accounts)
+        loginTitle: "Inloggen", signupTitle: "Account maken",
+        loginEmail: "E-mail", loginPassword: "Wachtwoord",
+        loginSubmit: "Inloggen", signupSubmit: "Account maken",
+        toSignup: "Nog geen account? Maak er een", toLogin: "Al een account? Inloggen",
+        logout: "Uitloggen", loginLoading: "Een moment…",
+        loginFailed: "E-mail of wachtwoord onjuist.", signupFailed: "Account kon niet worden gemaakt:",
+        passwordShort: "Het wachtwoord moet minstens 8 tekens hebben.", checkEmail: "Bijna klaar: bevestig je e-mailadres via de link die we je hebben gestuurd.",
+        err_login_required: "Log alsjeblieft in.",
       },
     };
 
@@ -605,7 +704,10 @@
 
     // Send a request and read the JSON answer. Returns {ok, status, body}.
     async function callBackend(url, options) {
+      // With accounts: add the login token (see authHeaders) to the request.
+      options = { ...options, headers: { ...(options.headers || {}), ...(await authHeaders()) } };
       const response = await fetch(url, options);
+      if (response.status === 401) loginExpired();
       let body = null;
       try { body = await response.json(); } catch (e) { /* not JSON */ }
       // Stopped while the answer was arriving: don't use half an answer.
@@ -826,10 +928,11 @@
           setTurnStatus(turn, { key: "loadingAudio" });
           const response = await fetch(SPEAK_URL, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...(await authHeaders()) },
             body: JSON.stringify({ text: turn.text, language: turn.target }),
             signal,
           });
+          if (response.status === 401) loginExpired();
           if (!response.ok) {
             let body = null;
             try { body = await response.json(); } catch (e) { /* not JSON */ }
@@ -1141,6 +1244,7 @@
       showTypeSide();
 
       for (const side of SIDES) fillHalf(side);
+      applyLoginTexts();
       const swap = document.getElementById("face-swap");
       swap.textContent = t("faceSwap");
       swap.title = t("faceSwapTitle");
@@ -1274,6 +1378,141 @@
       await transcribeAndTranslate(rec.side, wav, signal);
     }
 
+    // ------------------------------------------------------------------
+    // User accounts (only when the server says so in /api/config)
+    //
+    // With accounts, everyone logs in with email + password. Supabase's own
+    // library (loaded from a CDN) does the login and keeps the user logged in on
+    // this device, renewing the login token by itself. Every call to our backend
+    // carries the token ("Authorization: Bearer ...", see authHeaders), and the
+    // backend checks it. Without accounts (family password) nothing here is used.
+    // ------------------------------------------------------------------
+    const CONFIG_URL = "/api/config";
+    const SUPABASE_JS_URL = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js";
+    const MIN_PASSWORD_LENGTH = 8;
+    let supa = null;          // the Supabase client, only with accounts
+    let signingUp = false;    // the form is in "create account" mode
+
+    const loginBox = document.getElementById("login");
+    const loginForm = document.getElementById("login-form");
+    const loginEmail = document.getElementById("login-email");
+    const loginPassword = document.getElementById("login-password");
+    const loginSubmit = document.getElementById("login-submit");
+    const loginMessage = document.getElementById("login-message");
+    const loginSwitch = document.getElementById("login-switch");
+    const logoutBtn = document.getElementById("logout");
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = src;
+        script.onload = resolve;
+        script.onerror = reject;
+        document.head.appendChild(script);
+      });
+    }
+
+    // The login token for our backend, or nothing (no accounts / not logged in).
+    async function authHeaders() {
+      if (!supa) return {};
+      const { data } = await supa.auth.getSession();   // renews an old token by itself
+      return data.session ? { Authorization: "Bearer " + data.session.access_token } : {};
+    }
+
+    function applyLoginTexts() {
+      document.getElementById("login-title").textContent = t(signingUp ? "signupTitle" : "loginTitle");
+      loginEmail.placeholder = t("loginEmail");
+      loginPassword.placeholder = t("loginPassword");
+      loginPassword.autocomplete = signingUp ? "new-password" : "current-password";
+      loginSubmit.textContent = t(signingUp ? "signupSubmit" : "loginSubmit");
+      loginSwitch.textContent = t(signingUp ? "toLogin" : "toSignup");
+      logoutBtn.textContent = t("logout");
+    }
+
+    function setLoginMessage(text, cssClass = "") {
+      loginMessage.textContent = text;
+      loginMessage.className = cssClass;
+    }
+
+    function showLogin(show) {
+      loginBox.hidden = !show;
+      logoutBtn.hidden = !supa || show;
+      if (show) { applyLoginTexts(); loginEmail.focus(); }
+    }
+
+    // The backend said 401 (login missing or expired): be quiet and show the login.
+    function loginExpired() {
+      if (!supa) return;
+      stopEverything();
+      showLogin(true);
+    }
+
+    loginSwitch.addEventListener("click", () => {
+      signingUp = !signingUp;
+      setLoginMessage("");
+      applyLoginTexts();
+    });
+
+    loginForm.addEventListener("submit", async (event) => {
+      event.preventDefault();   // stay on the page (no form reload)
+      const email = loginEmail.value.trim();
+      const password = loginPassword.value;
+      if (signingUp && password.length < MIN_PASSWORD_LENGTH) {
+        setLoginMessage(t("passwordShort"), "error");
+        return;
+      }
+      loginSubmit.disabled = true;
+      setLoginMessage(t("loginLoading"), "ok");
+      try {
+        const { data, error } = signingUp
+          ? await supa.auth.signUp({ email, password })
+          : await supa.auth.signInWithPassword({ email, password });
+        if (error) {
+          setLoginMessage(signingUp ? t("signupFailed") + " " + error.message : t("loginFailed"), "error");
+          return;
+        }
+        // Account made, but the email must be confirmed first (when that's switched on).
+        if (signingUp && !data.session) {
+          setLoginMessage(t("checkEmail"), "ok");
+          return;
+        }
+        loginPassword.value = "";
+        setLoginMessage("");   // onAuthStateChange hides the form
+      } catch (e) {
+        setLoginMessage(t("serverUnreachable"), "error");
+      } finally {
+        loginSubmit.disabled = false;
+      }
+    });
+
+    logoutBtn.addEventListener("click", async () => {
+      stopEverything();
+      await supa.auth.signOut();   // onAuthStateChange shows the form
+    });
+
+    // Ask the server how to log in; with accounts, load Supabase and check the login.
+    async function setupAccounts() {
+      let config;
+      try {
+        const response = await fetch(CONFIG_URL);
+        config = await response.json();
+      } catch (e) {
+        return;   // loadLanguages shows "server unreachable"
+      }
+      if (config.auth !== "accounts") return;   // family password: the browser handles it
+      try {
+        await loadScript(SUPABASE_JS_URL);
+      } catch (e) {
+        addErrorBubble({ key: "serverUnreachable" });
+        return;
+      }
+      supa = window.supabase.createClient(config.supabase_url, config.supabase_publishable_key);
+      supa.auth.onAuthStateChange((event, session) => showLogin(!session));
+      const { data } = await supa.auth.getSession();
+      showLogin(!data.session);
+    }
+
+    setupAccounts();
     loadLanguages();
 
     // Pack the recorded samples into a WAV file (16-bit, mono, outRate Hz).

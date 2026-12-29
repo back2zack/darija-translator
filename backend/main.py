@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
-from backend.access import count_usage, require_family_password
+from backend.access import count_usage, get_config, require_family_password, uses_accounts
 from backend import languages
 from backend.config import Config
 from backend.migrate import upgrade_database
@@ -112,21 +112,38 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Darija Translator", lifespan=lifespan)
 
 # Checks that run before a route (see backend/access.py):
-# - the page needs the family password,
-# - the API routes need the password AND count towards the daily limits
-#   (backend/usage.py: one row per call in the database).
-# /health has neither, because the host (Render) calls it to see if the app is alive.
+# - the page needs the family password (with accounts it is open: it shows the login),
+# - the API routes need a login (family password or the user's token) AND count
+#   towards the daily limits (backend/usage.py: one row per call in the database).
+# /health and /api/config have neither: Render calls /health to see if the app is
+# alive, and the page needs /api/config before anyone has logged in.
 PAGE_CHECKS = [Depends(require_family_password)]
-TRANSLATE_CHECKS = [Depends(require_family_password), Depends(count_usage(TRANSLATE))]
-TRANSCRIBE_CHECKS = [Depends(require_family_password), Depends(count_usage(TRANSCRIBE))]
+TRANSLATE_CHECKS = [Depends(count_usage(TRANSLATE))]
+TRANSCRIBE_CHECKS = [Depends(count_usage(TRANSCRIBE))]
 # Text-to-speech is the most expensive call: it also has its own, smaller daily limit.
-SPEAK_CHECKS = [Depends(require_family_password), Depends(count_usage(SPEAK))]
+SPEAK_CHECKS = [Depends(count_usage(SPEAK))]
 
 
 @app.get("/health")
 def health() -> dict:
     """Simple check that the server is running."""
     return {"status": "ok"}
+
+
+@app.get("/api/config")
+def page_config(config: Config = Depends(get_config)) -> dict:
+    """How the page should log in: "accounts" (+ the public Supabase values) or "family".
+
+    The Supabase URL and publishable key are public by design (every page or phone
+    app that uses Supabase contains them); the secret key is never used.
+    """
+    if uses_accounts(config):
+        return {
+            "auth": "accounts",
+            "supabase_url": config.supabase_url,
+            "supabase_publishable_key": config.supabase_publishable_key,
+        }
+    return {"auth": "family"}
 
 
 @app.get("/", dependencies=PAGE_CHECKS)

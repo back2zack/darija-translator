@@ -46,6 +46,12 @@ class Config:
         # Database (see backend/db.py): the Postgres connection string from Supabase.
         self.database_url = os.environ.get("DATABASE_URL", "")
 
+        # User accounts (see backend/auth.py). With SUPABASE_URL set, the app uses
+        # accounts (email + password via Supabase Auth) instead of the family password.
+        # Both values are public by design: the page needs them to show the login.
+        self.supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+        self.supabase_publishable_key = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
+
         # Access (see backend/access.py). Empty password = no password (local use).
         self.family_password = os.environ.get("FAMILY_PASSWORD", "")
         self.daily_request_limit = int(os.environ.get("DAILY_REQUEST_LIMIT") or 300)
