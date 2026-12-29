@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
@@ -111,6 +111,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="Darija Translator", lifespan=lifespan)
 
+# The API routes live on a router that is added to the app twice (at the end of
+# this file):
+# - /api/v1/... for the phone apps (and anyone else). The version is in the address,
+#   so a later, different API can be /api/v2 while installed apps keep using v1.
+#   The documentation (http://localhost:8000/docs) shows these.
+# - /api/...    the same routes for our own web page, which is always up to date.
+api = APIRouter()
+API_VERSION = "v1"
+
 # Checks that run before a route (see backend/access.py):
 # - the page needs the family password (with accounts it is open: it shows the login),
 # - the API routes need a login (family password or the user's token) AND count
@@ -130,7 +139,7 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-@app.get("/api/config")
+@api.get("/config")
 def page_config(config: Config = Depends(get_config)) -> dict:
     """How the page should log in: "accounts" (+ the public Supabase values) or "family".
 
@@ -152,7 +161,7 @@ def index() -> FileResponse:
     return FileResponse(FRONTEND_DIR / "index.html")
 
 
-@app.get("/api/languages", dependencies=PAGE_CHECKS)
+@api.get("/languages", dependencies=PAGE_CHECKS)
 def list_languages() -> dict:
     """The language list, so the page builds its picker from the backend's list.
 
@@ -201,7 +210,7 @@ def get_translator() -> Translator:
     return build_translator()
 
 
-@app.post("/api/translate", dependencies=TRANSLATE_CHECKS)
+@api.post("/translate", dependencies=TRANSLATE_CHECKS)
 def translate(
     request: TranslateRequest,
     translator: Translator = Depends(get_translator),
@@ -248,7 +257,7 @@ def get_transcriber() -> Transcriber:
     return build_transcriber()
 
 
-@app.post("/api/transcribe", dependencies=TRANSCRIBE_CHECKS)
+@api.post("/transcribe", dependencies=TRANSCRIBE_CHECKS)
 def transcribe(
     audio: UploadFile = File(...),  # the recorded sound file (multipart upload)
     language: str = Form(...),  # the spoken language, e.g. "fr" or "ary"
@@ -364,7 +373,7 @@ def send_speech(first_piece: bytes, pieces: Generator[bytes], start: float) -> G
         )
 
 
-@app.post("/api/speak", dependencies=SPEAK_CHECKS)
+@api.post("/speak", dependencies=SPEAK_CHECKS)
 def speak(
     request: SpeakRequest,
     synthesizer: Synthesizer = Depends(get_synthesizer),
@@ -393,3 +402,9 @@ def speak(
     return SpeechResponse(
         send_speech(first_piece, pieces, start), media_type=SPEECH_MIME_TYPE
     )
+
+
+# Add the API routes (see "api = APIRouter()" above). This must come after all
+# @api routes, because include_router copies the routes that exist at this moment.
+app.include_router(api, prefix=f"/api/{API_VERSION}")
+app.include_router(api, prefix="/api", include_in_schema=False)

@@ -184,6 +184,25 @@ To try the password locally, put `FAMILY_PASSWORD=test` in `.env` and restart th
 Good to know: on the free plan the app sleeps after 15 minutes without visitors, and the
 first visit then waits about a minute. Every merge into `main` deploys again automatically.
 
+## The API (for phone apps and other clients)
+
+Everything the page does goes through a small HTTP API. Apps use the **versioned**
+addresses, `/api/v1/...`; a later incompatible change would become `/api/v2` while
+installed apps keep working. (The web page uses the same routes at `/api/...`.)
+
+| Route | What it does |
+|---|---|
+| `GET /api/v1/config` | how to log in: `{"auth": "accounts", ...}` or `{"auth": "family"}` |
+| `GET /api/v1/languages` | the supported languages |
+| `POST /api/v1/transcribe` | speech → text (form data: `audio`, `language`) |
+| `POST /api/v1/translate` | text → text (`{"text", "source", "target"}`) |
+| `POST /api/v1/speak` | text → speech, streamed audio (`{"text", "language"}`) |
+
+With accounts, every call except config and languages needs the user's Supabase login
+token: `Authorization: Bearer <access token>`. Errors come as
+`{"detail": {"kind": "...", "message": "..."}}` (kinds in `backend/errors.py`).
+The full, clickable documentation is at `http://localhost:8000/docs` while the app runs.
+
 ## Run the tests
 
 ```powershell
