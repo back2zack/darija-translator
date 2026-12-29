@@ -165,9 +165,9 @@ request uses your Gemini key. Either user accounts (step 7 above: set `SUPABASE_
   because the voice is the most expensive call. When it's reached, translating still
   works, only without sound. A speak call counts towards both limits.
 - **With user accounts** each user also has their own daily limits, by plan:
-  `FREE_DAILY_LIMIT` / `FREE_SPEAK_LIMIT` (default 60 / 20) and `PREMIUM_DAILY_LIMIT` /
+  `FREE_DAILY_LIMIT` / `FREE_SPEAK_LIMIT` (default 30 / 10) and `PREMIUM_DAILY_LIMIT` /
   `PREMIUM_SPEAK_LIMIT` (default 600 / 200). The two limits above then only guard the
-  whole app (defaults 3000 / 1000). A new user gets the plan `free` on their first call.
+  whole app (defaults 1000 / 300). A new user gets the plan `free` on their first call.
   To give someone premium: Supabase → Table Editor → `profiles` → change `plan` to
   `premium` (find the user's id under Authentication → Users).
 - `/health` is never protected: Render uses it to check that the app is alive.

@@ -62,12 +62,13 @@ class Config:
         # Whole app, all users together. With accounts it is only the emergency
         # brake, so its default is much higher than the family password's.
         accounts = bool(self.supabase_url)
-        self.daily_request_limit = number("DAILY_REQUEST_LIMIT", 3000 if accounts else 300)
+        self.daily_request_limit = number("DAILY_REQUEST_LIMIT", 1000 if accounts else 300)
         # Extra limit for text-to-speech only (the most expensive call).
-        self.daily_speak_limit = number("DAILY_SPEAK_LIMIT", 1000 if accounts else 100)
+        self.daily_speak_limit = number("DAILY_SPEAK_LIMIT", 300 if accounts else 100)
         # Per user and plan (only with accounts). One conversation turn = up to 3 calls.
-        self.free_daily_limit = number("FREE_DAILY_LIMIT", 60)
-        self.free_speak_limit = number("FREE_SPEAK_LIMIT", 20)
+        # Free is kept small: anyone can sign up, so it is a trial, not daily use.
+        self.free_daily_limit = number("FREE_DAILY_LIMIT", 30)
+        self.free_speak_limit = number("FREE_SPEAK_LIMIT", 10)
         self.premium_daily_limit = number("PREMIUM_DAILY_LIMIT", 600)
         self.premium_speak_limit = number("PREMIUM_SPEAK_LIMIT", 200)
 
