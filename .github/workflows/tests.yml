@@ -1,0 +1,22 @@
+# Runs the tests on GitHub after every push, on every branch.
+# The result (green check or red cross) appears next to the commit.
+# No API key is needed: the tests use fake AI answers.
+name: Tests
+
+on: push
+
+permissions:
+  contents: read  # the tests only need to read the code
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest
