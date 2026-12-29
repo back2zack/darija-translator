@@ -30,6 +30,8 @@ ERROR_MISSING_KEY = "missing_key"
 ERROR_DAILY_LIMIT = "daily_limit"
 ERROR_SPEAK_LIMIT = "speak_limit"
 ERROR_LOGIN_REQUIRED = "login_required"  # accounts mode: no or an expired login
+ERROR_PLAN_LIMIT = "plan_limit"  # this user used up their plan's calls for today
+ERROR_PLAN_SPEAK_LIMIT = "plan_speak_limit"  # ... or their plan's read-alouds
 
 MESSAGES = {
     # The provider failed (see backend/providers/base.py)
@@ -51,6 +53,8 @@ MESSAGES = {
     ERROR_DAILY_LIMIT: "Daily limit reached. The app works again tomorrow.",
     ERROR_SPEAK_LIMIT: "Read-aloud limit reached for today. Translating still works, without sound.",
     ERROR_LOGIN_REQUIRED: "Please log in.",
+    ERROR_PLAN_LIMIT: "You have used all your translations for today. It works again tomorrow.",
+    ERROR_PLAN_SPEAK_LIMIT: "You have used all your read-alouds for today. Translating still works, without sound.",
 }
 
 

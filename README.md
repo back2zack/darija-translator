@@ -164,6 +164,12 @@ request uses your Gemini key. Either user accounts (step 7 above: set `SUPABASE_
 - `DAILY_SPEAK_LIMIT`: an extra, smaller limit for text-to-speech only (default 100),
   because the voice is the most expensive call. When it's reached, translating still
   works, only without sound. A speak call counts towards both limits.
+- **With user accounts** each user also has their own daily limits, by plan:
+  `FREE_DAILY_LIMIT` / `FREE_SPEAK_LIMIT` (default 60 / 20) and `PREMIUM_DAILY_LIMIT` /
+  `PREMIUM_SPEAK_LIMIT` (default 600 / 200). The two limits above then only guard the
+  whole app (defaults 3000 / 1000). A new user gets the plan `free` on their first call.
+  To give someone premium: Supabase → Table Editor → `profiles` → change `plan` to
+  `premium` (find the user's id under Authentication → Users).
 - `/health` is never protected: Render uses it to check that the app is alive.
 
 To try the password locally, put `FAMILY_PASSWORD=test` in `.env` and restart the server.
@@ -194,6 +200,7 @@ installed apps keep working. (The web page uses the same routes at `/api/...`.)
 |---|---|
 | `GET /api/v1/config` | how to log in: `{"auth": "accounts", ...}` or `{"auth": "family"}` |
 | `GET /api/v1/languages` | the supported languages |
+| `GET /api/v1/me` | the user's plan, today's use and limits (doesn't count as a call) |
 | `POST /api/v1/transcribe` | speech → text (form data: `audio`, `language`) |
 | `POST /api/v1/translate` | text → text (`{"text", "source", "target"}`) |
 | `POST /api/v1/speak` | text → speech, streamed audio (`{"text", "language"}`) |
@@ -202,6 +209,18 @@ With accounts, every call except config and languages needs the user's Supabase 
 token: `Authorization: Bearer <access token>`. Errors come as
 `{"detail": {"kind": "...", "message": "..."}}` (kinds in `backend/errors.py`).
 The full, clickable documentation is at `http://localhost:8000/docs` while the app runs.
+
+## Usage report
+
+How much each user used this month, from the database (needs `DATABASE_URL`):
+
+```powershell
+python -m backend.report
+```
+
+Add a month to see another one: `python -m backend.report 2026-12`. It shows calls,
+minutes of audio and characters per user. The cost column stays empty until the
+provider's prices are filled in at the top of `backend/report.py`.
 
 ## Run the tests
 

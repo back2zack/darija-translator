@@ -60,6 +60,7 @@ def test_the_documentation_shows_only_v1():
     assert api_paths == [
         "/api/v1/config",
         "/api/v1/languages",
+        "/api/v1/me",
         "/api/v1/speak",
         "/api/v1/transcribe",
         "/api/v1/translate",

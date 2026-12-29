@@ -25,13 +25,19 @@ def engine():
     return engine
 
 
+def totals(store):
+    """(all calls today, read-alouds today) for the whole app."""
+    counts = store.count_today()
+    return counts.total, counts.speak
+
+
 def store_for(engine, limit=300, speak_limit=100):
     return usage.DatabaseUsageStore(engine, limit, speak_limit)
 
 
 def test_migration_creates_the_usage_table(engine):
     columns = {c["name"] for c in inspect(engine).get_columns("usage_events")}
-    assert columns == {"id", "created_at", "user_id", "kind"}
+    assert columns == {"id", "created_at", "user_id", "kind", "request_bytes"}
 
 
 def test_each_allowed_call_is_one_row(engine):
@@ -41,7 +47,7 @@ def test_each_allowed_call_is_one_row(engine):
     with engine.connect() as conn:
         rows = conn.execute(select(usage.usage_events.c.user_id, usage.usage_events.c.kind)).all()
     assert sorted(rows) == [("family", "speak"), ("family", "translate")]
-    assert store.count_today() == (2, 1)
+    assert totals(store) == (2, 1)
 
 
 def test_daily_limit_from_the_database(engine):
@@ -49,7 +55,7 @@ def test_daily_limit_from_the_database(engine):
     assert store.try_use(usage.TRANSCRIBE) is None
     assert store.try_use(usage.TRANSLATE) is None
     assert store.try_use(usage.TRANSLATE) == "daily_limit"
-    assert store.count_today() == (2, 0)  # the refused call is not stored
+    assert totals(store) == (2, 0)  # the refused call is not stored
 
 
 def test_speak_limit_from_the_database(engine):
@@ -57,7 +63,7 @@ def test_speak_limit_from_the_database(engine):
     assert store.try_use(usage.SPEAK) is None
     assert store.try_use(usage.SPEAK) == "speak_limit"
     assert store.try_use(usage.TRANSLATE) is None  # translating still works
-    assert store.count_today() == (2, 1)
+    assert totals(store) == (2, 1)
 
 
 def test_count_survives_a_restart(engine):
@@ -72,7 +78,7 @@ def test_yesterdays_calls_do_not_count(engine):
         conn.execute(
             insert(usage.usage_events).values(created_at=yesterday, user_id="family", kind="speak")
         )
-    assert store_for(engine).count_today() == (0, 0)
+    assert totals(store_for(engine)) == (0, 0)
 
 
 def test_database_down_still_allows_the_call():

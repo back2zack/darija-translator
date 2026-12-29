@@ -23,7 +23,7 @@ import logging
 import secrets
 from functools import lru_cache
 
-from fastapi import Depends, HTTPException
+from fastapi import Depends, HTTPException, Request
 from fastapi.security import (
     HTTPAuthorizationCredentials,
     HTTPBasic,
@@ -35,7 +35,15 @@ from backend.config import Config
 from backend.db import get_engine
 from backend.auth import InvalidLogin, verify_token
 from backend.errors import ERROR_LOGIN_REQUIRED, api_error
-from backend.usage import FAMILY_USER, DatabaseUsageStore, MemoryUsageStore, UsageStore
+from backend.usage import (
+    FAMILY_USER,
+    FREE,
+    PREMIUM,
+    DatabaseUsageStore,
+    Limits,
+    MemoryUsageStore,
+    UsageStore,
+)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -102,15 +110,21 @@ def get_usage_store() -> UsageStore:
     deploys), otherwise in memory, as before.
     """
     config = get_config()
+    # Per-user limits only exist with accounts (the family shares one limit).
+    plan_limits = None
+    if uses_accounts(config):
+        plan_limits = {
+            FREE: Limits(config.free_daily_limit, config.free_speak_limit),
+            PREMIUM: Limits(config.premium_daily_limit, config.premium_speak_limit),
+        }
+    limits = (config.daily_request_limit, config.daily_speak_limit, plan_limits)
     if config.database_url:
-        return DatabaseUsageStore(
-            get_engine(), config.daily_request_limit, config.daily_speak_limit
-        )
+        return DatabaseUsageStore(get_engine(), *limits)
     log.warning(
         "DATABASE_URL is not set: usage is counted in memory and starts again at 0 "
         "after every restart."
     )
-    return MemoryUsageStore(config.daily_request_limit, config.daily_speak_limit)
+    return MemoryUsageStore(*limits)
 
 
 def current_user(
@@ -135,6 +149,15 @@ def current_user(
     return FAMILY_USER
 
 
+def request_size(request: Request) -> int | None:
+    """How big the call is (text or audio), from the Content-Length header.
+
+    Read from the header, so the body isn't read twice. For the cost per user only.
+    """
+    size = request.headers.get("content-length", "")
+    return int(size) if size.isdigit() else None
+
+
 def count_usage(kind: str):
     """A check for one kind of call: who is calling, then the daily limits (429).
 
@@ -142,10 +165,11 @@ def count_usage(kind: str):
     """
 
     def check(
+        request: Request,
         user_id: str = Depends(current_user),
         store: UsageStore = Depends(get_usage_store),
     ) -> None:
-        refused = store.try_use(kind, user_id)
+        refused = store.try_use(kind, user_id, request_size(request))
         if refused:
             log.info("%s refused: %s reached", kind, refused)
             raise api_error(429, refused)  # the page shows it in the user's language

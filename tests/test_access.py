@@ -159,7 +159,8 @@ def test_speak_counts_towards_the_shared_limit_too():
     store = use_settings(limit=300, speak_limit=100)
     client.post("/api/speak", json=SPEAK)
     client.post("/api/translate", json=GOOD)
-    total, speak = store.count_today()
+    counts = store.count_today()
+    total, speak = counts.total, counts.speak
     assert speak == 1  # only the speak call
     assert total == 2  # both calls
 
@@ -168,7 +169,8 @@ def test_refused_speak_does_not_use_the_shared_limit():
     store = use_settings(limit=300, speak_limit=1)
     client.post("/api/speak", json=SPEAK)  # ok
     client.post("/api/speak", json=SPEAK)  # refused by the speak limit
-    assert store.count_today() == (1, 1)
+    counts = store.count_today()
+    assert (counts.total, counts.speak) == (1, 1)
 
 
 def test_shared_limit_also_stops_speaking():

@@ -17,7 +17,14 @@ from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Uplo
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 
-from backend.access import count_usage, get_config, require_family_password, uses_accounts
+from backend.access import (
+    count_usage,
+    current_user,
+    get_config,
+    get_usage_store,
+    require_family_password,
+    uses_accounts,
+)
 from backend import languages
 from backend.config import Config
 from backend.migrate import upgrade_database
@@ -32,7 +39,7 @@ from backend.errors import (
     api_error,
 )
 from backend.models import SpeakRequest, TranscriptionResult, TranslateRequest, TranslationResult
-from backend.usage import SPEAK, TRANSCRIBE, TRANSLATE
+from backend.usage import SPEAK, TRANSCRIBE, TRANSLATE, UsageStore
 from backend.providers.base import (
     ERROR_BAD_ANSWER,
     SPEECH_MIME_TYPE,
@@ -153,6 +160,19 @@ def page_config(config: Config = Depends(get_config)) -> dict:
             "supabase_publishable_key": config.supabase_publishable_key,
         }
     return {"auth": "family"}
+
+
+@api.get("/me")
+def me(
+    user_id: str = Depends(current_user), store: UsageStore = Depends(get_usage_store)
+) -> dict:
+    """The caller's plan, how much they used today and their limits.
+
+    Needs a login like the other API routes, but doesn't count as a call. The app
+    can show "12 of 60 translations left today" and, later, a "go premium" button.
+    Without accounts the plan is "family" and the limits are the app-wide ones.
+    """
+    return store.status(user_id)
 
 
 @app.get("/", dependencies=PAGE_CHECKS)

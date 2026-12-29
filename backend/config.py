@@ -54,9 +54,22 @@ class Config:
 
         # Access (see backend/access.py). Empty password = no password (local use).
         self.family_password = os.environ.get("FAMILY_PASSWORD", "")
-        self.daily_request_limit = int(os.environ.get("DAILY_REQUEST_LIMIT") or 300)
+
+        # Daily limits (see backend/usage.py). An empty "NAME=" line uses the default.
+        def number(name: str, default: int) -> int:
+            return int(os.environ.get(name) or default)
+
+        # Whole app, all users together. With accounts it is only the emergency
+        # brake, so its default is much higher than the family password's.
+        accounts = bool(self.supabase_url)
+        self.daily_request_limit = number("DAILY_REQUEST_LIMIT", 3000 if accounts else 300)
         # Extra limit for text-to-speech only (the most expensive call).
-        self.daily_speak_limit = int(os.environ.get("DAILY_SPEAK_LIMIT") or 100)
+        self.daily_speak_limit = number("DAILY_SPEAK_LIMIT", 1000 if accounts else 100)
+        # Per user and plan (only with accounts). One conversation turn = up to 3 calls.
+        self.free_daily_limit = number("FREE_DAILY_LIMIT", 60)
+        self.free_speak_limit = number("FREE_SPEAK_LIMIT", 20)
+        self.premium_daily_limit = number("PREMIUM_DAILY_LIMIT", 600)
+        self.premium_speak_limit = number("PREMIUM_SPEAK_LIMIT", 200)
 
         # Text-to-speech settings. Model and voice are settings, so trying another
         # one means changing .env only (see the sample comparison in the report).

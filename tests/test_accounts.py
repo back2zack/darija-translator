@@ -94,7 +94,7 @@ def test_api_without_login_is_refused(store):
     response = client.post("/api/translate", json=GOOD)
     assert response.status_code == 401
     assert response.json()["detail"]["kind"] == "login_required"
-    assert store.count_today() == (0, 0)  # not counted
+    assert store.count_today().total == 0  # not counted
 
 
 def test_family_password_is_not_enough_with_accounts(store):
@@ -105,7 +105,7 @@ def test_family_password_is_not_enough_with_accounts(store):
 def test_valid_login_works_and_is_counted_for_that_user(store, monkeypatch):
     seen = []
     original = store.try_use
-    monkeypatch.setattr(store, "try_use", lambda kind, user_id: seen.append(user_id) or original(kind, user_id))
+    monkeypatch.setattr(store, "try_use", lambda kind, user_id, size=None: seen.append(user_id) or original(kind, user_id, size))
     response = client.post("/api/translate", json=GOOD, headers=bearer(make_token("user-123")))
     assert response.status_code == 200
     assert seen == ["user-123"]
