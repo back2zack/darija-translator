@@ -6,7 +6,7 @@ python-multipart==0.0.34
 
 # database (Postgres on Supabase)
 sqlalchemy==2.1.10
-psycopg[binary]==3.3.11
+pg8000==1.31.8
 alembic==1.20.1
 
 # user accounts: check Supabase login tokens

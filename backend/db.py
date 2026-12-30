@@ -5,6 +5,7 @@ one setting, DATABASE_URL in .env, so moving to another Postgres host means
 changing that setting, not the code.
 """
 
+import ssl
 from functools import lru_cache
 
 from sqlalchemy import Engine, MetaData, create_engine, text
@@ -17,16 +18,32 @@ metadata = MetaData()
 
 
 def to_sqlalchemy_url(url: str) -> str:
-    """Tell SQLAlchemy to use the psycopg (version 3) driver.
+    """Tell SQLAlchemy to use the pg8000 driver.
 
-    Supabase gives "postgresql://...". Without "+psycopg", SQLAlchemy looks for
-    the old psycopg2 driver, which we don't install. Other URLs (like the
-    "sqlite://" the tests use) are left as they are.
+    Supabase gives "postgresql://...". Without "+pg8000", SQLAlchemy looks for
+    the psycopg2 driver, which we don't install. pg8000 is written in plain Python
+    (no DLL files), so Windows' Application Control can't block it, which happened
+    with psycopg's DLLs. Other URLs (like the "sqlite://" the tests use) are left
+    as they are.
     """
     for prefix in ("postgresql://", "postgres://"):
         if url.startswith(prefix):
-            return "postgresql+psycopg://" + url[len(prefix):]
+            return "postgresql+pg8000://" + url[len(prefix):]
     return url
+
+
+def encrypted_connection() -> ssl.SSLContext:
+    """Encrypt the connection (SSL), without checking the server's certificate.
+
+    Supabase signs its certificate with its own root certificate, which the system
+    doesn't know. This is the same level as psycopg's default ("prefer"): the data
+    is encrypted on the way. Checking the certificate too needs Supabase's root
+    certificate (roadmap B6).
+    """
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    return context
 
 
 @lru_cache
@@ -40,7 +57,9 @@ def get_engine() -> Engine:
         )
     # pool_pre_ping: check a connection is still alive before using it, because
     # Supabase's pooler closes connections that were idle for a while.
-    return create_engine(to_sqlalchemy_url(url), pool_pre_ping=True)
+    url = to_sqlalchemy_url(url)
+    connect_args = {"ssl_context": encrypted_connection()} if "+pg8000" in url else {}
+    return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
 
 def check_database(engine: Engine | None = None) -> bool:

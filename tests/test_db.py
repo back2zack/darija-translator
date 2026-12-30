@@ -9,9 +9,9 @@ from backend import db
 @pytest.mark.parametrize(
     "given, expected",
     [
-        ("postgresql://u:p@host:5432/postgres", "postgresql+psycopg://u:p@host:5432/postgres"),
-        ("postgres://u:p@host:5432/postgres", "postgresql+psycopg://u:p@host:5432/postgres"),
-        ("postgresql+psycopg://u:p@host/db", "postgresql+psycopg://u:p@host/db"),
+        ("postgresql://u:p@host:5432/postgres", "postgresql+pg8000://u:p@host:5432/postgres"),
+        ("postgres://u:p@host:5432/postgres", "postgresql+pg8000://u:p@host:5432/postgres"),
+        ("postgresql+pg8000://u:p@host/db", "postgresql+pg8000://u:p@host/db"),
         ("sqlite://", "sqlite://"),
     ],
 )
